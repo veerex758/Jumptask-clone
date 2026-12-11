@@ -199,7 +199,7 @@ export function suggestDocumentMatches(requirement, documents = [], todayISO = n
         ? `Shares ${overlap} requirement keyword(s)`
         : 'No strong category or keyword match';
     return { document: doc, score, reason, expiryKey: status.key };
-  }).filter((match) => match.score > 0)
+  }).filter((match) => match.score > 0 && match.expiryKey !== 'expired')
     .sort((a, b) => b.score - a.score || String(a.document.name).localeCompare(String(b.document.name)));
 }
 

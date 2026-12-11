@@ -68,11 +68,13 @@ test('buyer checklist readiness penalises missing or expired mapped evidence', (
 test('requirement matching ranks same-category documents above unrelated files', () => {
   const docs = [
     { id: 'tax', name: 'FIRS Tax Clearance Certificate', category: 'Tax documentation', expiryDate: '2027-02-01' },
+    { id: 'old-tax', name: 'Expired tax clearance certificate', category: 'Tax documentation', expiryDate: '2026-12-01' },
     { id: 'bank', name: 'Bank reference letter', category: 'Bank reference / capability', expiryDate: '2027-02-01' },
   ];
   const matches = suggestDocumentMatches('Current tax clearance certificate / TIN evidence', docs, TODAY);
   assert.equal(matches[0].document.id, 'tax');
   assert.ok(matches[0].score > matches[1].score);
+  assert.equal(matches.some((match) => match.document.id === 'old-tax'), false);
 });
 
 test('assistant guidance stays grounded in known expired documents and warns about verification', () => {
