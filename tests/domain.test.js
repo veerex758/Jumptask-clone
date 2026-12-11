@@ -121,3 +121,50 @@ test('assistant guidance stays grounded in known expired documents and warns abo
   assert.match(answer, /Expired tax clearance/);
   assert.match(answer, /does not authenticate files/i);
 });
+
+test('readiness exposes configured checklist completion separately from eligibility scoring', () => {
+  const checklist = {
+    buyer: 'Buyer B',
+    opportunity: '2027 prequalification',
+    completionRules: { minimumCompletionPercent: 75, includeOptionalRequirements: true, allowExpiringSoon: true },
+    requirements: [
+      { id: 'r1', label: 'Registration', isMandatory: true, manualOverrideStatus: 'Matched' },
+      { id: 'r2', label: 'Tax clearance', isMandatory: true, manualOverrideStatus: 'Expiring soon' },
+      { id: 'r3', label: 'Optional profile', isMandatory: false, manualOverrideStatus: 'Missing' },
+    ],
+  };
+  const result = calculateReadiness({}, [], [checklist], TODAY);
+  assert.deepEqual(result.checklistCompletions[0], {
+    buyer: 'Buyer B',
+    opportunity: '2027 prequalification',
+    totalRequirements: 3,
+    completedRequirements: 2,
+    remainingRequirements: 1,
+    percentage: 67,
+    minimumCompletionPercent: 75,
+    thresholdMet: false,
+    includedOptionalRequirements: true,
+    allowExpiringSoon: true,
+    excludedOptionalRequirements: 0,
+    mandatoryRequirements: 2,
+    optionalRequirements: 1,
+  });
+  assert.equal(result.checklistGaps.length, 1);
+  assert.equal(result.checklistGaps[0].status, 'Expiring soon');
+});
+
+test('readiness applies strict checklist progress defaults to older saved checklists', () => {
+  const checklist = {
+    buyer: 'Buyer C',
+    opportunity: 'Existing checklist',
+    requirements: [
+      { id: 'r1', label: 'Registration', isMandatory: true, manualOverrideStatus: 'Matched' },
+      { id: 'r2', label: 'Optional brochure', isMandatory: false, manualOverrideStatus: 'Missing' },
+    ],
+  };
+  const result = calculateReadiness({}, [], [checklist], TODAY);
+  assert.equal(result.checklistCompletions[0].totalRequirements, 1);
+  assert.equal(result.checklistCompletions[0].percentage, 100);
+  assert.equal(result.checklistCompletions[0].thresholdMet, true);
+  assert.equal(result.checklistCompletions[0].excludedOptionalRequirements, 1);
+});
