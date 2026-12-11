@@ -251,9 +251,9 @@ window.startProofPortApp = async (supabase, user) => {
       return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
     }).join('');
     $('#vault-empty').classList.toggle('hide',docs.length>0);
-    $('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
-    $('[data-doc-versions]').forEach(b=>b.addEventListener('click',()=>showDocumentVersions(b.dataset.docVersions)));
-    $('[data-new-doc-version]').forEach(b=>b.addEventListener('click',()=>chooseDocumentVersionFile(b.dataset.newDocVersion)));
+    $$('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
+    $$('[data-doc-versions]').forEach(b=>b.addEventListener('click',()=>showDocumentVersions(b.dataset.docVersions)));
+    $$('[data-new-doc-version]').forEach(b=>b.addEventListener('click',()=>chooseDocumentVersionFile(b.dataset.newDocVersion)));
     $$('[data-delete-doc]').forEach(b=>b.addEventListener('click',()=>removeDoc(b.dataset.deleteDoc)));
   }
   function safeObjectName(value){
@@ -281,7 +281,11 @@ window.startProofPortApp = async (supabase, user) => {
       throw new Error(`Document version could not be recorded: ${updateError.message}`);
     }
     doc.storagePath=path;doc.size=file.size;doc.type=file.type;
-    try{await refreshDocumentVersions()}catch(error){console.error('Could not refresh document version history',error)}
+    try{
+      await refreshDocumentVersions();
+      const latest=documentVersions.filter(row=>row.document_id===doc.id).sort((a,b)=>b.version_number-a.version_number)[0];
+      if(latest)doc.versionNumber=Number(latest.version_number);
+    }catch(error){console.error('Could not refresh document version history',error)}
     renderVault();
     toast('New document version saved. Previous originals remain in private storage.');
     return previous;
@@ -306,8 +310,8 @@ window.startProofPortApp = async (supabase, user) => {
       const current=row.storage_path===doc.storagePath;
       return `<article class="card" style="padding:12px;margin-bottom:8px"><div class="card-head"><div><b>Version ${row.version_number}${current?' · Current':''}</b><p>${fmtDate(String(row.created_at).slice(0,10))} · ${Math.round(Number(row.size_bytes||0)/1024)} KB · ${escapeHtml(row.mime_type)}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-version="${row.id}">Download</button>${current||!['owner','admin','member'].includes(activeRole)?'':`<button class="btn small" data-restore-version="${row.id}">Restore as new version</button>`}</div></div><small>${escapeHtml(row.change_note||'Stored private version')}</small></article>`;
     }).join(''):'<p>No version records were found for this document.</p>';
-    $('[data-download-version]').forEach(button=>button.addEventListener('click',()=>downloadStoredVersion(button.dataset.downloadVersion,doc.name)));
-    $('[data-restore-version]').forEach(button=>button.addEventListener('click',()=>restoreStoredVersion(button.dataset.restoreVersion,doc)));
+    $$('[data-download-version]').forEach(button=>button.addEventListener('click',()=>downloadStoredVersion(button.dataset.downloadVersion,doc.name)));
+    $$('[data-restore-version]').forEach(button=>button.addEventListener('click',()=>restoreStoredVersion(button.dataset.restoreVersion,doc)));
     openModal('versions-modal');
   }
   async function downloadStoredVersion(versionId,filename){
@@ -501,7 +505,7 @@ window.startProofPortApp = async (supabase, user) => {
     const host=$('#passport-issuance-list');if(!host)return;
     const canRevoke=['owner','admin'].includes(activeRole);
     host.innerHTML=passports.length?passports.map(passport=>`<div class="provenance-row"><span><b>${escapeHtml(passport.passport_number)}</b><small style="display:block;color:#77839a;margin-top:3px">Issued ${fmtDate(String(passport.issued_at).slice(0,10))}${passport.revoked_at?' · Revoked '+fmtDate(String(passport.revoked_at).slice(0,10)):''}</small>${passport.revoke_reason?`<small style="display:block;color:#77839a">${escapeHtml(passport.revoke_reason)}</small>`:''}</span><span style="display:flex;align-items:center;gap:8px"><i class="pill ${passport.status==='active'?'current':'expired'}">${passport.status==='active'?'Active':'Revoked'}</i>${canRevoke&&passport.status==='active'?`<button class="btn small danger" data-revoke-passport="${passport.id}">Revoke</button>`:''}</span></div>`).join(''):'<p>No Vendor Passport has been issued for this workspace yet.</p>';
-    $('[data-revoke-passport]').forEach(button=>button.addEventListener('click',()=>revokePassport(button.dataset.revokePassport)));
+    $$('[data-revoke-passport]').forEach(button=>button.addEventListener('click',()=>revokePassport(button.dataset.revokePassport)));
   }
   async function issuePassport(){
     if(!['owner','admin'].includes(activeRole)){toast('Only a workspace owner or admin can issue a Vendor Passport.');return}
@@ -815,8 +819,8 @@ window.startProofPortApp = async (supabase, user) => {
     const count=$('#notification-count');if(count)count.textContent=unread?String(unread):'';
     const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=`${unread} unread`;
     host.innerHTML=visible.length?visible.map(item=>`<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>${escapeHtml(item.title)}</b><p>${fmtDate(String(item.created_at).slice(0,10))} · Expires ${fmtDate(item.expiry_date)}</p></div><i class="pill ${item.read_at?'self':'warn'}">${item.read_at?'Read':'Unread'}</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">${escapeHtml(item.message)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${item.read_at?'':`<button class="btn small" data-read-notification="${item.id}">Mark read</button>`}<button class="btn small" data-dismiss-notification="${item.id}">Dismiss</button><button class="btn small" data-goto="vault">Open evidence vault</button></div></article>`).join(''):'<div class="empty"><strong>No expiry notifications</strong>ProofPort will show alerts here when document expiry dates enter the 30-day renewal window.</div>';
-    $('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
-    $('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
+    $$('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
+    $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
   }
   async function updateNotification(notificationId,changes){
