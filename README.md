@@ -12,6 +12,7 @@ This branch contains the 0.5.0 supplier-readiness update built on the 0.4.0 clou
 - A starter workspace and owner membership created when a new Auth user is created.
 - Supplier business profile, operating details and Vendor Passport.
 - Private document vault with issue/expiry dates and signed downloads.
+- Month-by-month document renewal calendar and downloadable CSV task list covering expired and next-90-day documents.
 - Procurement checklists, source/review date, heuristic document suggestions and document-to-requirement mapping.
 - Explainable 0–100 supplier-readiness score based on profile completeness, five core evidence groups, document freshness and buyer-specific checklist mappings. It is an organisation aid, not a tender-eligibility decision.
 - Expanded printable Vendor Passport with evidence register, buyer-preparation summary and provenance disclaimers.
@@ -113,6 +114,10 @@ See [tests/provider_acceptance.md](./tests/provider_acceptance.md) for the test-
 ## Buyer-specific submission packs
 
 Each buyer checklist can export a ZIP containing the original files mapped to its requirements, an `INDEX.txt`, and a `requirements.csv`. The export uses the signed-in member's existing private Storage permissions, does not create public links, and stops if a file cannot be downloaded completely. Packs are limited to 50 MB total and 10 MB per original file. The index marks ProofPort's output as supplier-prepared material; it is not document verification, legal certification, or a guarantee of buyer acceptance.
+
+## Document renewal planning
+
+The Notifications workspace includes a month-by-month calendar built from the expiry dates recorded in the active private workspace. Selecting a calendar entry opens the matching document in the evidence vault. Suppliers can download a CSV task list containing every expired document and documents due within the next 90 days, with status and a suggested next action. Documents without a valid expiry date are excluded rather than assigned an invented date. The calendar and export are planning aids only; ProofPort does not renew documents or contact issuers.
 
 ## Supplier lifecycle and team workflows
 
