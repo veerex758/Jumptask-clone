@@ -131,6 +131,18 @@ def supabase_route(route):
         return
     if path.startswith("/rest/v1/"):
         table=path.split("?",1)[0].removeprefix("/rest/v1/")
+        if table=="rpc/proofport_set_requirement_review" and method=="POST":
+            payload=json.loads(request.post_data or "{}")
+            review_actions.append(payload)
+            route.fulfill(status=200,content_type="application/json",body=json.dumps({
+              "workspace_id":payload.get("p_workspace_id"),
+              "requirement_id":payload.get("p_requirement_id"),
+              "previous_status":None,"status":payload.get("p_status"),
+              "reason":payload.get("p_reason"),"reviewed_by":USER_ID,
+              "reviewed_at":"2026-12-11T13:00:00Z",
+              "requirement_label":"CAC registration evidence"
+            }))
+            return
         if method=="GET":
             rows={
               "workspace_members":[{"workspace_id":WORKSPACE_ID,"role":"owner"}],
