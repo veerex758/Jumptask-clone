@@ -22,6 +22,12 @@ select jsonb_build_object(
   'subscription_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_subscriptions'::regclass),
   'payment_attempt_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_payment_attempts'::regclass),
   'webhook_event_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_webhook_events'::regclass),
+  'webhook_ledger_explicit_client_deny_policy', exists (
+    select 1 from pg_policies
+    where schemaname='public' and tablename='proofport_webhook_events'
+      and policyname='proofport_webhook_events_deny_clients' and cmd='ALL'
+      and qual='false' and with_check='false'
+  ),
   'authenticated_cannot_write_subscriptions', not has_table_privilege('authenticated','public.proofport_subscriptions','UPDATE')
     and not has_table_privilege('authenticated','public.proofport_subscriptions','INSERT')
     and not has_table_privilege('authenticated','public.proofport_subscriptions','DELETE'),
