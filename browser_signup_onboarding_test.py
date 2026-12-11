@@ -1,0 +1,143 @@
+"""Browser-level signup to first supplier business onboarding test.
+All Supabase calls are mocked; live Auth triggers/RLS are covered by the SQL test.
+No real credentials or users are created by this browser test.
+"""
+from __future__ import annotations
+import json, os, shutil, subprocess, time, urllib.request
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parent
+HOST,PORT="127.0.0.1",5174
+BASE_URL=f"http://{HOST}:{PORT}"
+SUPABASE_ORIGIN="https://cszkhqmdfvhvyxfqpcyv.supabase.co"
+USER_ID="12121212-1212-4121-8121-121212121212"
+WORKSPACE_ID="34343434-3434-4434-8434-343434343434"
+created_profiles=[]
+requests_seen=[]
+
+def wait_for_server(process,timeout=30):
+    deadline=time.monotonic()+timeout
+    last_error=None
+    while time.monotonic()<deadline:
+        if process.poll() is not None:
+            raise RuntimeError("Vite exited before the onboarding test origin became ready")
+        try:
+            with urllib.request.urlopen(BASE_URL,timeout=2) as response:
+                if response.status==200:return
+        except Exception as error:
+            last_error=error
+            time.sleep(.25)
+    raise TimeoutError(f"Vite did not start at {BASE_URL}: {last_error}")
+
+def supabase_route(route):
+    request=route.request
+    path=request.url.removeprefix(SUPABASE_ORIGIN)
+    method=request.method.upper()
+    requests_seen.append((method,path))
+    if method=="OPTIONS":
+        route.fulfill(status=200,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,PATCH,DELETE,OPTIONS"},body="")
+        return
+    if path.startswith("/auth/v1/signup") and method=="POST":
+        body=json.loads(request.post_data or "{}")
+        name=body.get("data",{}).get("full_name","New Supplier Owner")
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({
+          "access_token":"onboarding-test-access-token","token_type":"bearer","expires_in":3600,
+          "expires_at":1893456000,"refresh_token":"onboarding-test-refresh-token",
+          "user":{"id":USER_ID,"aud":"authenticated","role":"authenticated","email":body.get("email","onboarding@example.invalid"),
+          "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
+          "user_metadata":{"full_name":name},"identities":[],"created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"}
+        }))
+        return
+    if path.startswith("/auth/v1/user") and method=="GET":
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({
+          "id":USER_ID,"aud":"authenticated","role":"authenticated","email":"onboarding@example.invalid",
+          "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
+          "user_metadata":{"full_name":"Onboarding Supplier"},"identities":[]
+        }))
+        return
+    if path.startswith("/rest/v1/"):
+        table=path.split("?",1)[0].removeprefix("/rest/v1/")
+        if method=="GET":
+            rows={
+              "workspace_members":[{"workspace_id":WORKSPACE_ID,"role":"owner"}],
+              "workspaces":[{"id":WORKSPACE_ID,"name":"Onboarding Supplier workspace"}],
+              "proofport_subscriptions":[{"plan_key":"free","status":"free","current_period_end":None}],
+              "proofport_plan_catalog":[
+                {"plan_key":"supplier","display_name":"Supplier","description":"Supplier plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False},
+                {"plan_key":"team","display_name":"Business team","description":"Team plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False},
+                {"plan_key":"consultant","display_name":"Consultant","description":"Consultant plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False}
+              ],
+              "proofport_payment_attempts":[],"supplier_profiles":[],"documents":[],"activity_records":[],
+              "procurement_checklists":[],"procurement_requirements":[],"checklist_requirement_documents":[]
+            }.get(table,[])
+            route.fulfill(status=200,content_type="application/json",body=json.dumps(rows))
+            return
+        if table=="supplier_profiles" and method=="POST":
+            payload=json.loads(request.post_data or "{}")
+            created_profiles.extend(payload if isinstance(payload,list) else [payload])
+            route.fulfill(status=201,headers={"Content-Type":"application/json"},body="[]")
+            return
+        if method=="DELETE":
+            route.fulfill(status=204,body="")
+            return
+        route.fulfill(status=201,content_type="application/json",body="[]")
+        return
+    if path.startswith("/auth/v1/logout") and method=="POST":
+        route.fulfill(status=204,body="")
+        return
+    route.fulfill(status=404,content_type="application/json",body=json.dumps({"message":"Unmocked Supabase route"}))
+
+env=os.environ.copy()
+env["VITE_SUPABASE_URL"]=SUPABASE_ORIGIN
+env["VITE_SUPABASE_PUBLISHABLE_KEY"]="sb_publishable_onboarding_browser_test_only"
+process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+try:
+    wait_for_server(process)
+    with sync_playwright() as playwright:
+        executable=shutil.which("chromium") or shutil.which("chromium-browser")
+        options={"headless":True,"args":["--no-sandbox"]}
+        if executable:options["executable_path"]=executable
+        browser=playwright.chromium.launch(**options)
+        page=browser.new_page(viewport={"width":1440,"height":1000})
+        errors=[]
+        page.on("pageerror",lambda error:errors.append(str(error)))
+        page.route(f"{SUPABASE_ORIGIN}/**",supabase_route)
+        page.goto(BASE_URL,wait_until="networkidle",timeout=30000)
+        assert page.locator("#marketing-site").is_visible()
+        page.locator("#marketing-start").click()
+        page.locator("#auth-mode").select_option("signup")
+        page.locator("#auth-name").fill("Onboarding Supplier")
+        page.locator("#auth-email").fill("onboarding@example.invalid")
+        page.locator("#auth-password").fill("A-safe-test-password-2026")
+        page.locator("#auth-form button[type='submit']").click()
+        page.locator("#welcome-title").wait_for(state="visible",timeout=20000)
+        assert page.locator(".app").is_visible()
+        assert page.locator("#workspace-select").input_value()==WORKSPACE_ID
+        assert "Onboarding Supplier workspace" in page.locator("#workspace-select").inner_text()
+        assert page.locator("#billing-current-plan").inner_text()=="Founding pilot"
+        page.locator("#settings-edit").click()
+        page.locator("#p-name").fill("Northstar Office Supplies Ltd")
+        page.locator("#p-registration").fill("RC-ONBOARD-2026")
+        page.locator("#p-offering").fill("Office stationery and procurement supplies")
+        page.locator("#p-sector").select_option(label="Retail & trade")
+        page.locator("#profile-form button[type='submit']").click()
+        page.wait_for_function("() => document.querySelector('#hero-name')?.textContent.includes('Northstar Office Supplies Ltd')",timeout=15000)
+        page.wait_for_function("() => document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
+        assert created_profiles,"Supplier profile should have been persisted by the browser app"
+        saved=created_profiles[-1]
+        assert saved["workspace_id"]==WORKSPACE_ID
+        assert saved["business_name"]=="Northstar Office Supplies Ltd"
+        assert saved["registration_ref"]=="RC-ONBOARD-2026"
+        assert saved["offering"]=="Office stationery and procurement supplies"
+        assert any(path.startswith("/auth/v1/signup") for _,path in requests_seen)
+        assert any(method=="GET" and path.startswith("/rest/v1/workspace_members") for method,path in requests_seen)
+        assert not errors,errors
+        print("PASS signup-to-first-business browser flow: signup, starter workspace, free plan, profile save and workspace-scoped persistence")
+        browser.close()
+finally:
+    process.terminate()
+    try:process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)

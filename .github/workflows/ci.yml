@@ -35,3 +35,5 @@ jobs:
         run: npm run test:smoke
       - name: Run real HTTP-origin app smoke test
         run: npm run test:origin
+      - name: Run mocked signup-to-first-business onboarding journey
+        run: npm run test:onboarding

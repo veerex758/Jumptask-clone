@@ -13,7 +13,8 @@
     "test:unit": "node --test tests/*.test.js",
     "test:smoke": "python3 browser_smoke_test.py",
     "test": "npm run check && npm run test:unit && npm run build && npm run test:smoke",
-    "test:origin": "python3 browser_origin_test.py"
+    "test:origin": "python3 browser_origin_test.py",
+    "test:onboarding": "python3 browser_signup_onboarding_test.py"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0"
