@@ -501,10 +501,10 @@ window.startProofPortApp = async (supabase, user) => {
     try{
       const {data,error}=await supabase.functions.invoke('procurement-assistant',{body:{workspaceId,question}});
       if(error||!data?.answer)throw error||new Error(data?.error||'Assistant response unavailable');
-      output.textContent=data.answer;mode.textContent='AI assistant · workspace metadata only';
+      output.textContent=data.answer;mode.textContent='Groq AI assistant · workspace metadata only';
     }catch(error){
       output.textContent=buildAssistantResponse(question,state.profile,state.documents,state.checklists,today());
-      mode.textContent='Built-in guidance mode · AI provider setup required';
+      mode.textContent='Built-in guidance mode · Groq setup required';
     }finally{submit.disabled=false}
   });
   render();
