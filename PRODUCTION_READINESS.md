@@ -23,7 +23,7 @@ The connected Supabase project is shared at the infrastructure level with the Co
 | Renewal-calendar parent PR | [PR #1](https://github.com/veerex758/Jumptask-clone/pull/1), open, draft |
 | Latest checklist branch changes | Configurable checklist progress, ZIP backup/restore cap correction, CI dependency audit, release-readiness documentation and SQL integration test |
 | Database | Existing ProofPort project `cszkhqmdfvhvyxfqpcyv`; additive migration `20261211203749_proofport_checklist_completion_rules` applied |
-| CI evidence | GitHub Actions run [#48871715226](https://github.com/veerex758/Jumptask-clone/actions/runs/48871715226) covers dependency audit, syntax, unit tests, build, Playwright shell, HTTP-origin and mocked onboarding. Check the live run status before treating the latest commits as green. |
+| CI evidence | Latest known PR run [#48872116320](https://github.com/veerex758/Jumptask-clone/actions/runs/48872116320) covers dependency audit, syntax, unit tests, build, Playwright shell, HTTP-origin and mocked onboarding for commit `3d522408...`. Later webhook-hardening commits need their own CI result. |
 | Latest historical Ready Preview | [Duplicate-detection Preview](https://jumptask-clone-git-feature-proofport-duplica-5cb89b-victor-35bc.vercel.app/) |
 | New branch Preview | Not created. Vercel rejected further builds because the linked Hobby team exceeded 100 deployments in 24 hours. |
 | Production | No production deployment or promotion performed by this work. |
@@ -62,7 +62,7 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Paystack checkout | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Server-side initialization and API verification code exists. Test credentials and owner-approved plan prices are absent; no live charge was made. |
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
-| Durable webhook queue / retries / DLQ / replay | **PARTIAL** | Existing handler returns retriable errors to Paystack and finalisation writes a server-only event ledger. Full persist-before-ack queueing, worker recovery, dead-letter replay and reconciliation are not implemented. |
+| Durable webhook queue / retries / DLQ / replay | **PARTIAL** | New migration adds a server-only signed receipt ledger, duplicate delivery tracking, retry timing and bounded 8-attempt failed/dead-letter state. Receipt-before-verification code is in the branch but not deployed. Paystack redelivery remains the retry driver; scheduled worker recovery, operator replay, payment reconciliation and live sandbox acceptance remain open. |
 | External notifications | **NOT IMPLEMENTED** | In-app expiry notifications work. Email/SMS/WhatsApp alerts and user delivery preferences are not connected. |
 | Security / tenant isolation | **IMPLEMENTED AND TESTED, REVIEW REQUIRED** | RLS/storage/role tests and workspace-scoped server paths exist. An independent security review is still mandatory. |
 | Leaked-password protection | **BLOCKED BY PLAN** | Supabase Auth setting is unavailable on the currently connected plan. Do not claim it is enabled. |
