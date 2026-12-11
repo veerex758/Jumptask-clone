@@ -112,12 +112,7 @@ def supabase_route(route):
                 {"plan_key":"team","display_name":"Business team","description":"Team plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False},
                 {"plan_key":"consultant","display_name":"Consultant","description":"Consultant plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False}
               ],
-              "proofport_payment_attempts":[],"supplier_profiles":[],"documents":[{
-                "id":"doc-proofport-test","workspace_id":WORKSPACE_ID,"name":"CAC-certificate.pdf","size_bytes":len(DOCUMENT_BYTES),
-                "mime_type":"application/pdf","category":"Business registration","issuer":"Corporate Affairs Commission",
-                "issue_date":"2026-01-01","expiry_date":"2027-06-30","note":"","storage_path":WORKSPACE_ID+"/doc-proofport-test/CAC-certificate.pdf",
-                "created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"
-              }],"activity_records":[],
+              "proofport_payment_attempts":[],"supplier_profiles":[],"documents":[],"activity_records":[],
               "procurement_checklists":[],"procurement_requirements":[],"checklist_requirement_documents":[],
               "proofport_document_versions":[],"proofport_notifications":[],"proofport_vendor_passports":issued_passports
             }.get(table,[])
@@ -210,6 +205,25 @@ try:
         assert saved["registration_ref"]=="RC-ONBOARD-2026"
         assert saved["offering"]=="Office stationery and procurement supplies"
 
+        # Upload a synthetic PDF through the actual document-vault form. The
+        # storage request and persisted metadata must be created by the app.
+        source_file=tempfile.NamedTemporaryFile(suffix=".pdf",delete=False)
+        source_file.write(DOCUMENT_BYTES)
+        source_file.close()
+        page.locator(".nav button[data-page='vault']").click()
+        page.locator("#vault-upload").click()
+        page.locator("#d-name").fill("CAC-certificate.pdf")
+        page.locator("#d-category").select_option(label="Business registration")
+        page.locator("#d-issuer").fill("Corporate Affairs Commission")
+        page.locator("#d-issue-date").fill("2026-01-01")
+        page.locator("#d-expiry-date").fill("2027-06-30")
+        page.locator("#d-file").set_input_files(source_file.name)
+        with page.expect_response(lambda response: response.request.method=="POST" and "/storage/v1/object/" in response.url and response.status==200,timeout=20000):
+            page.locator("#document-form button[type='submit']").click()
+        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=20000)
+        uploaded_document_id=page.locator("[data-download-doc]").first.get_attribute("data-download-doc")
+        assert uploaded_document_id, "Uploaded document must appear in the private vault"
+
         page.on("dialog", lambda dialog: dialog.accept())
         # Verify owner-controlled workspace invitations, role changes and removal.
         page.locator("#team-invite-email").fill("collaborator@example.invalid")
@@ -251,7 +265,7 @@ try:
         page.locator("#checklist-form button[type='submit']").click()
         page.wait_for_function("document.querySelectorAll('[data-map-requirement]').length === 2",timeout=15000)
         for selector in page.locator("[data-map-requirement]").all():
-            selector.select_option("doc-proofport-test")
+            selector.select_option(uploaded_document_id)
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
 
         with page.expect_download(timeout=20000) as download_info:
