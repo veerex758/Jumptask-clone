@@ -21,6 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
       - name: Syntax and domain tests
         run: |
           npm run check
