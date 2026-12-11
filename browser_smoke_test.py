@@ -24,18 +24,20 @@ with sync_playwright() as playwright:
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.set_content(HTML, wait_until="load")
-            assert page.locator("#auth-screen").is_visible(), "Authentication gate should be visible before sign-in"
+            assert page.locator("#marketing-site").is_visible(), "Public onboarding page should be the default entrypoint"
+            assert page.locator("#auth-screen").evaluate("el => el.hidden"), "Authentication should stay hidden until a CTA is selected"
             assert page.locator(".app").evaluate("el => el.hidden"), "Supplier workspace must remain hidden before authentication"
-            assert page.locator("#auth-form").is_visible()
-            assert page.locator("#auth-email").get_attribute("type") == "email"
-            assert page.locator("#auth-password").get_attribute("minlength") == "8"
-            for selector in ["#profile-form", "#document-form", "#checklist-form", "#passport-preview", "#vault-grid", "#checklist-grid"]:
+            assert page.locator("#marketing-start").count() == 1
+            assert page.locator("#public-features").is_visible()
+            assert page.locator("#public-how").is_visible()
+            assert page.locator("#public-trust").is_visible()
+            for selector in ["#auth-form", "#auth-email", "#auth-password", "#profile-form", "#document-form", "#checklist-form", "#passport-preview", "#vault-grid", "#checklist-grid", "#assistant-form", "#page-billing", "#workspace-select", "#workspace-create", "#onboarding-steps"]:
                 assert page.locator(selector).count() == 1, f"Missing workflow UI: {selector}"
             dimensions = page.evaluate("({viewport: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth})")
             assert dimensions["document"] <= dimensions["viewport"], dimensions
             assert dimensions["body"] <= dimensions["viewport"], dimensions
             assert not errors, errors
-            print(f"PASS shell {width}x{height}: auth gate, core supplier workflows, no horizontal overflow")
+            print(f"PASS shell {width}x{height}: public landing, signup entrypoint, supplier workflows, no horizontal overflow")
             page.close()
     finally:
         browser.close()

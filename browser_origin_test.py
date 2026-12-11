@@ -68,20 +68,27 @@ try:
                 page.on("requestfailed", lambda request: failed_requests.append(f"{request.url}: {request.failure}"))
                 page.on("response", lambda response: bad_responses.append(f"{response.status} {response.url}") if response.status >= 400 else None)
                 page.goto(BASE_URL, wait_until="networkidle", timeout=30000)
-                page.locator("#auth-screen").wait_for(state="visible")
+                page.locator("#marketing-site").wait_for(state="visible")
                 assert page.locator(".app").evaluate("element => element.hidden")
+                assert page.locator("#auth-screen").evaluate("element => element.hidden")
+                page.locator("#marketing-start").click()
+                page.locator("#auth-screen").wait_for(state="visible")
+                assert page.locator("#marketing-site").evaluate("element => element.hidden")
                 assert page.locator("#auth-email").is_visible()
                 page.locator("#auth-mode").select_option("signup")
                 assert page.locator("#auth-name-wrap").is_visible()
                 page.locator("#auth-mode").select_option("signin")
                 assert not page.locator("#auth-name-wrap").is_visible()
+                page.locator("#auth-back").click()
+                page.locator("#marketing-site").wait_for(state="visible")
+                assert page.locator("#auth-screen").evaluate("element => element.hidden")
                 sizes = page.evaluate("({viewport: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth})")
                 assert sizes["document"] <= sizes["viewport"], sizes
                 assert sizes["body"] <= sizes["viewport"], sizes
                 assert not errors, errors
                 assert not failed_requests, failed_requests
                 assert not bad_responses, bad_responses
-                print(f"PASS HTTP origin {width}x{height}: Vite module graph, auth gate, signup/signin mode and responsive shell")
+                print(f"PASS HTTP origin {width}x{height}: Vite module graph, marketing-to-auth CTA, signup/signin modes and responsive shell")
                 page.close()
         finally:
             browser.close()
