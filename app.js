@@ -835,7 +835,13 @@ window.startProofPortApp = async (supabase, user) => {
   function renderTeamMembers(){
     const host=$('#team-member-list');if(!host)return;
     const canManage=['owner','admin'].includes(activeRole);
-    const inviteForm=$('#team-invite-form');if(inviteForm)inviteForm.hidden=!canManage;
+    host.dataset.workspaceRole=activeRole;
+    const inviteForm=$('#team-invite-form');
+    if(inviteForm){
+      inviteForm.hidden=false;
+      inviteForm.style.display='grid';
+      inviteForm.querySelectorAll('input,select,button').forEach(control=>{control.disabled=!canManage});
+    }
     const adminOption=$('#team-invite-role')?.querySelector('option[value="admin"]');if(adminOption)adminOption.hidden=activeRole!=='owner';
     if(!canManage){host.innerHTML='<p class="footer-note">Only workspace owners and admins can view or manage the team roster.</p>';return}
     host.innerHTML=teamMembers.length?teamMembers.map(member=>{
