@@ -35,7 +35,7 @@ function zipDateTime(date) {
 
 function safeEntryName(value) {
   const name = String(value || "");
-  if (!name || name.startsWith("/") || name.includes("\\\\") || name.length > 240) {
+  if (!name || name.startsWith("/") || name.includes("\\") || name.length > 240) {
     throw new TypeError("ZIP entry names must be relative, non-empty paths of at most 240 characters.");
   }
   const segments = name.split("/");
