@@ -7,7 +7,7 @@
 
 ## Executive assessment
 
-ProofPort has a substantial working SaaS foundation: authenticated workspaces, database-enforced tenant isolation, private evidence storage, document lifecycle/versioning, buyer checklists and requirement reviews, Vendor Passports, readiness outputs, in-app expiry notifications, backup/restore, metadata-scoped AI integration and a Paystack billing foundation.
+ProofPort has a substantial working SaaS foundation: authenticated workspaces, database-enforced tenant isolation, private evidence storage, document lifecycle/versioning, buyer checklists and requirement reviews, Vendor Passports, readiness outputs, workspace activity and expiry notifications, backup/restore, metadata-scoped AI integration and a Paystack billing foundation.
 
 It is **not ready for an unrestricted commercial launch or for sensitive customer documents**. The most important remaining gates are real Auth email delivery, malware scanning, independent security review, real backup/recovery drills, monitoring and support ownership, approved pricing and provider credentials, durable payment-webhook recovery, and real-device/customer acceptance.
 
@@ -63,7 +63,7 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
 | Durable webhook queue / retries / DLQ / replay | **PARTIAL** | New migration adds a server-only signed receipt ledger, duplicate delivery tracking, retry timing and bounded 8-attempt failed/dead-letter state. Receipt-before-verification code is in the branch but not deployed. Paystack redelivery remains the retry driver; scheduled worker recovery, operator replay, payment reconciliation and live sandbox acceptance remain open. |
-| External notifications | **NOT IMPLEMENTED** | In-app expiry notifications work. Email/SMS/WhatsApp alerts and user delivery preferences are not connected. |
+| In-app notifications and activity | **IMPLEMENTED AND DATABASE-TESTED** | Database triggers create private per-user alerts for document, supplier profile, checklist, requirement, review and subscription changes. Expiry reminder jobs respect per-user in-app opt-out. Read/dismiss state and inbox preference are user-scoped. Email/SMS/WhatsApp delivery remains unconfigured. |
 | Security / tenant isolation | **IMPLEMENTED AND TESTED, REVIEW REQUIRED** | RLS/storage/role tests and workspace-scoped server paths exist. An independent security review is still mandatory. |
 | Leaked-password protection | **BLOCKED BY PLAN** | Supabase Auth setting is unavailable on the currently connected plan. Do not claim it is enabled. |
 | SECURITY DEFINER lint warnings | **REVIEWED EXCEPTIONS** | `proofport_create_workspace` and `proofport_set_requirement_review` must be callable by authenticated users. They use an empty search_path and explicit actor/workspace checks. Do not revoke/disable these flows merely to silence the linter. |
@@ -78,6 +78,8 @@ Statuses refer to the implementation and evidence available in the repository/co
 ## Database changes in this delivery
 
 Migration `20261211205636_proofport_document_fingerprint_uniqueness` adds a nullable `content_sha256` column to `public.documents`, a lowercase SHA-256 format check, and a partial unique index on `(workspace_id, content_sha256)`. Existing files remain unhashed until inspected; the migration did not read, download or change stored document bytes. The application persists fingerprints during same-size duplicate checks, while the unique index protects concurrent uploads. Separate workspaces may store the same file.
+
+Migration `20261211210012_proofport_workspace_activity_notifications` adds the event inbox fields, workspace activity trigger, per-user `proofport_notification_preferences` and preference-aware expiry worker. The test `tests/proofport_activity_notifications.sql` verified a subscribed member receives events, an opted-out member does not, and opting out stops new events. The entire synthetic Auth/workspace/document setup was rolled back.
 
 Migration `20261211203749_proofport_checklist_completion_rules` adds only these columns to `public.procurement_checklists`:
 
