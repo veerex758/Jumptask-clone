@@ -232,6 +232,7 @@ try:
         page.locator("#p-telephone").fill("+2348000000000")
         page.locator("#p-website").fill("https://northstar.example")
         page.locator("#p-identification").fill("RC-ONBOARD-2026")
+        page.locator("#p-logo").set_input_files({"name":"business-logo.png","mimeType":"image/png","buffer":b"synthetic-logo-content"})
         page.locator("#profile-form button[type='submit']").click()
         page.wait_for_function("() => document.querySelector('#hero-name')?.textContent.includes('Northstar Office Supplies Ltd')",timeout=15000)
         page.wait_for_function("() => document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
@@ -249,6 +250,7 @@ try:
         assert saved["telephone"]=="+2348000000000"
         assert saved["website"]=="https://northstar.example"
         assert saved["identification_details"]=="RC-ONBOARD-2026"
+        assert saved["logo_storage_path"].startswith(WORKSPACE_ID+"/branding/")
 
         # Upload a synthetic PDF through the actual document-vault form. The
         # storage request and persisted metadata must be created by the app.
