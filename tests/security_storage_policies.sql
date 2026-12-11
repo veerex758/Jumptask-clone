@@ -1,0 +1,35 @@
+-- Catalog and RLS security regression checks for ProofPort.
+-- This test is read-only and does not alter Storage objects or commerce tables.
+select jsonb_build_object(
+  'private_bucket', coalesce((select public = false from storage.buckets where id='proofport-documents'),false),
+  'ten_mb_limit', coalesce((select file_size_limit = 10485760 from storage.buckets where id='proofport-documents'),false),
+  'allowed_mime_types_limited', coalesce((select cardinality(allowed_mime_types)=6 from storage.buckets where id='proofport-documents'),false),
+  'storage_select_policy_scoped_to_member', exists (
+    select 1 from pg_policies where schemaname='storage' and tablename='objects'
+      and policyname='proofport_documents_read_member' and cmd='SELECT'
+      and qual like '%workspace_members%'
+  ),
+  'storage_insert_policy_scoped_to_editor_roles', exists (
+    select 1 from pg_policies where schemaname='storage' and tablename='objects'
+      and policyname='proofport_documents_insert_editor' and cmd='INSERT'
+      and with_check like '%owner%admin%member%'
+  ),
+  'storage_delete_policy_owner_admin_only', exists (
+    select 1 from pg_policies where schemaname='storage' and tablename='objects'
+      and policyname='proofport_documents_delete_admin' and cmd='DELETE'
+      and qual like '%owner%admin%'
+  ),
+  'subscription_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_subscriptions'::regclass),
+  'payment_attempt_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_payment_attempts'::regclass),
+  'webhook_event_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_webhook_events'::regclass),
+  'authenticated_cannot_write_subscriptions', not has_table_privilege('authenticated','public.proofport_subscriptions','UPDATE')
+    and not has_table_privilege('authenticated','public.proofport_subscriptions','INSERT')
+    and not has_table_privilege('authenticated','public.proofport_subscriptions','DELETE'),
+  'authenticated_cannot_write_payment_attempts', not has_table_privilege('authenticated','public.proofport_payment_attempts','INSERT')
+    and not has_table_privilege('authenticated','public.proofport_payment_attempts','UPDATE')
+    and not has_table_privilege('authenticated','public.proofport_payment_attempts','DELETE'),
+  'authenticated_cannot_read_webhook_payload_ledger', not has_table_privilege('authenticated','public.proofport_webhook_events','SELECT'),
+  'only_service_role_can_finalize_payments', has_function_privilege('service_role','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
+) as proofport_security_storage_checks;
