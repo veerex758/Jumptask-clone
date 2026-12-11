@@ -3,11 +3,11 @@
  * Current signatures use Paystack-Signature (timestamp + raw body, HMAC-SHA512).
  * Older accounts can temporarily use X-Paystack-Signature (raw body HMAC).
  */
-function toHex(buffer) {
+function toHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function hmacSha512(secret, message) {
+async function hmacSha512(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -18,7 +18,7 @@ async function hmacSha512(secret, message) {
   return toHex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
 }
 
-function constantTimeHexEqual(left, right) {
+function constantTimeHexEqual(left: string, right: string): boolean {
   if (typeof left !== 'string' || typeof right !== 'string') return false;
   if (!/^[0-9a-f]{128}$/i.test(left) || !/^[0-9a-f]{128}$/i.test(right)) return false;
   let mismatch = 0;
@@ -36,7 +36,15 @@ export async function verifyPaystackWebhookSignature({
   secretKey,
   nowSeconds = Math.floor(Date.now() / 1000),
   toleranceSeconds = 300,
-}) {
+}: {
+  rawBody: string;
+  paystackSignature?: string;
+  legacySignature?: string;
+  webhookSecret?: string;
+  secretKey?: string;
+  nowSeconds?: number;
+  toleranceSeconds?: number;
+}): Promise<boolean> {
   if (typeof rawBody !== 'string') return false;
 
   // The current signing scheme must not silently downgrade to the legacy one.
