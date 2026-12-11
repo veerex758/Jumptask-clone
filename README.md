@@ -1,27 +1,58 @@
 # ProofPort
 
-ProofPort is a supplier-owned document wallet and procurement-readiness workspace, launching in Nigeria first.
+ProofPort is a supplier-owned workspace for Nigerian SMEs and contractors to organise business documents, track expiry dates and prepare for buyer-specific onboarding and procurement requirements.
 
 **Promise:** organise your business documents, track expiry dates and prepare the evidence a specific buyer requests—without rebuilding the paperwork every time.
 
-## Product boundaries
+## Current application foundation
 
-ProofPort helps suppliers prepare and organise evidence. It does not authenticate documents, certify legal compliance, submit tenders, guarantee buyer acceptance or replace a buyer's procurement portal.
+This branch contains the 0.4.0 cloud foundation migrated from the 0.3.2 browser prototype:
 
-## Launch target
+- Email/password sign-up and sign-in with Supabase Auth.
+- A starter workspace and owner membership created when a new Auth user is created.
+- Supplier business profile, operating details and Vendor Passport.
+- Private document vault with issue/expiry dates and signed downloads.
+- Procurement checklists, source/review date and document-to-requirement mapping.
+- Activity records, CSV import/export and metadata-only JSON export.
+- PostgreSQL Row Level Security policies that scope every supplier record by workspace membership; viewers are read-only, editors can create/update, and only owners/admins can delete.
+- A private Storage bucket with workspace-folder access policies, short-lived signed downloads and conservative MIME/size checks.
 
-**1 January 2027** — controlled launch, subject to the security and reliability gates in [LAUNCH_ROADMAP.md](./LAUNCH_ROADMAP.md).
+## Local development
 
-## Product principles
+Requirements: Node.js 22 or later and npm.
 
-- Mobile-first and usable on low-bandwidth connections.
-- Clear document status: current, expiring, expired or expiry unknown.
-- Vendor-owned profile and buyer-specific checklists.
-- No claim that an uploaded document is independently verified.
-- Never accept sensitive customer documents until secure storage, authentication and access controls have been implemented and reviewed.
+```bash
+npm install
+cp .env.example .env.local
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local
+npm run dev
+```
 
-## Repository status
+The Supabase project must first have the migrations in `supabase/migrations/` applied. The `service_role` or Supabase secret key must never be placed in a browser environment variable.
 
-The repository is being prepared for the ProofPort launch. The existing 0.3.1 prototype is a supervised demonstration build, not production software. Features and deployment status will be recorded here as they are migrated, tested and shipped.
+## Checks
 
-See [LAUNCH_ROADMAP.md](./LAUNCH_ROADMAP.md) for milestones and release gates.
+```bash
+npm run check
+npm run test:unit
+npm run build
+npm run test:smoke
+npm run test:origin
+```
+
+`npm run test:smoke` checks the source UI shell at desktop and mobile sizes. `npm run test:origin` starts Vite and tests the actual application module graph over HTTP in Chromium, but uses no real credentials; real Auth, Storage and cross-account workflow E2E still require a secured test account/environment. Do not treat its result as production browser verification.
+
+## Security and pilot limitations
+
+- The `proofport-documents` bucket is private. The app creates short-lived signed download URLs only after the signed-in user can read the matching object under RLS.
+- The current upload validation allows PDF, JPEG, PNG, DOCX, XLSX and CSV files up to 10 MB. Malware scanning and content disarm/reconstruction are not implemented.
+- Authentication and workspace RLS are implemented, but independent application security review, abuse/rate-limit controls, operational monitoring, retention/deletion policy and recovery drills remain release gates.
+- JSON export currently contains supplier metadata only; original document files are not included. Self-service restore is intentionally disabled until a secure restore workflow exists.
+- Email confirmation and allowed redirect URLs must be configured for the preview host before inviting users.
+- Do not use this build to collect highly sensitive identity, banking or health documents. Begin pilots with synthetic or redacted files until the security review is complete.
+
+ProofPort helps suppliers prepare and organise evidence. It does not authenticate source documents, certify compliance, decide tender eligibility, submit bids or guarantee buyer acceptance.
+
+## Release policy
+
+The 1 January 2027 target is a controlled pilot target only. Production remains disabled until the release gates in [LAUNCH_ROADMAP.md](./LAUNCH_ROADMAP.md) are met and the owner explicitly authorises production deployment.

@@ -1,0 +1,18 @@
+{
+  "name": "ProofPort \u2014 Vendor Passport",
+  "short_name": "ProofPort",
+  "description": "A private supplier document workspace with expiry tracking and procurement checklists.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#0b1220",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
