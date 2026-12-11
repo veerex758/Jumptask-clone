@@ -113,3 +113,31 @@ See [tests/provider_acceptance.md](./tests/provider_acceptance.md) for the test-
 ## Buyer-specific submission packs
 
 Each buyer checklist can export a ZIP containing the original files mapped to its requirements, an `INDEX.txt`, and a `requirements.csv`. The export uses the signed-in member's existing private Storage permissions, does not create public links, and stops if a file cannot be downloaded completely. Packs are limited to 50 MB total and 10 MB per original file. The index marks ProofPort's output as supplier-prepared material; it is not document verification, legal certification, or a guarantee of buyer acceptance.
+
+## Supplier lifecycle and team workflows
+
+- Real Supabase Auth signup/sign-in provisions a supplier profile, a starter workspace, owner membership and the founding free plan.
+- Owners can create additional workspaces and switch between businesses. Workspace roles are enforced by PostgreSQL RLS.
+- Owners/admins manage colleagues through the JWT-verified proofport-manage-members Edge Function. It lists members, adds an existing account or sends a Supabase Auth invitation, changes roles and removes workspace access. Only the owner can appoint another admin; an admin cannot change the owner or another admin.
+- Document replacements are stored at a new private Storage object path. PostgreSQL records immutable version history; old versions can be downloaded or restored as a new current version. Deleting a document deletes its stored versions.
+- The daily pg_cron worker queues document-expiry jobs and writes per-member in-app notifications. Jobs are idempotent, use FOR UPDATE SKIP LOCKED, retry with exponential backoff and dead-letter after five attempts. Email and WhatsApp delivery are not enabled.
+- Vendor Passports can be issued as immutable database snapshots and permanently revoked by an owner/admin. Revocation marks the ProofPort-issued record; it cannot recall a PDF that someone previously downloaded or printed.
+- Buyer checklists retain their source/review date, document mappings and heuristic matching. Submission packs include mapped original files plus a requirements index.
+- Full ZIP backup includes supplier profile, activity records, checklists, document metadata and the current original file for each document. Restore merges records and documents into the active workspace and replaces its business profile. Earlier document versions remain in the source workspace and are not included in portable ZIP backups.
+
+### Lifecycle migration set
+
+The lifecycle schema is tracked and applied to the connected Supabase project:
+
+- 20261211154318_proofport_lifecycle.sql
+- 20261211154347_proofport_lifecycle_hardening.sql
+- 20261211155020_proofport_lifecycle_worker_access.sql
+
+The migration set adds private version history, immutable Vendor Passport snapshots, a durable notification queue/inbox, foreign-key indexes, and server-role-only access to the private worker schema. It does not change any commerce_* table.
+
+### Operational configuration and limits
+
+- New-account team invitations use Supabase Auth email delivery. Configure SMTP/email delivery and an allowed invite redirect URL. The optional Edge Function secret PROOFPORT_INVITE_REDIRECT_URL can hold the approved redirect URL; never place a service-role key in the browser.
+- Enable Supabase Auth leaked-password protection before inviting external pilot users. The current Supabase advisor reports it is disabled.
+- The scheduled worker creates in-app alerts only. Do not claim email or WhatsApp delivery until a provider is explicitly configured and tested.
+- Malware scanning/content disarm is not included in this pilot build. Do not accept highly sensitive source files until upload scanning, retention policy and an independent security review are complete.
