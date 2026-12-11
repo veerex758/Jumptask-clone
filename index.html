@@ -151,6 +151,20 @@
 
       <section class="page" id="page-notifications">
         <div class="heading-row"><div><div class="eyebrow">Renewal monitoring</div><h1>Document notifications.</h1><div class="sub">Database-scheduled in-app alerts for supplier documents approaching expiry. Alerts are private to each workspace member and remain here until dismissed.</div></div><span class="pill self" id="notification-unread-count">0 unread</span></div>
+        <article class="card" style="margin-bottom:16px">
+          <div class="card-head" style="flex-wrap:wrap">
+            <div><h3>Renewal calendar</h3><p id="renewal-calendar-summary" aria-live="polite">Expiry dates from your private evidence vault.</p></div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <button class="btn small" id="renewal-prev" type="button" aria-label="Previous month">←</button>
+              <strong id="renewal-month-label" style="font-size:12px;min-width:112px;text-align:center"></strong>
+              <button class="btn small" id="renewal-next" type="button" aria-label="Next month">→</button>
+              <button class="btn small" id="renewal-current" type="button">Today</button>
+              <button class="btn small primary" id="renewal-export" type="button">↓ Download task list</button>
+            </div>
+          </div>
+          <div id="renewal-calendar-grid" role="grid" aria-label="Document renewal calendar" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px"></div>
+          <p style="font-size:10px;color:var(--muted);margin:12px 0 0">The task-list CSV includes expired documents and documents expiring within 90 days. Dates are based on the expiry dates you entered; ProofPort does not renew documents or contact issuers.</p>
+        </article>
         <div id="notification-list"></div>
         <div class="footer-note">Notifications are currently in-app only. Email and WhatsApp delivery are not enabled; no external messages are claimed to have been sent.</div>
       </section>
