@@ -386,7 +386,7 @@ window.startProofPortApp = async (supabase, user) => {
       return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-edit-checklist="${c.id}">Edit</button><button class="btn small" data-duplicate-checklist="${c.id}">Duplicate</button><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
-    $('[data-map-requirement]').forEach(el=>el.addEventListener('change',async()=>{
+    $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',async()=>{
       const checklist=state.checklists.find(item=>item.id===el.dataset.checklistId);
       const requirement=checklist?.requirements.find(item=>item.id===el.dataset.requirementId);
       if(!requirement)return;
@@ -405,8 +405,8 @@ window.startProofPortApp = async (supabase, user) => {
       await save();
       toast('Requirement evidence mapping saved. Any previous review was cleared.');
     }));
-    $('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
-    $('[data-save-requirement-review]').forEach(btn=>btn.addEventListener('click',async()=>{
+    $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
+    $$('[data-save-requirement-review]').forEach(btn=>btn.addEventListener('click',async()=>{
       const checklist=state.checklists.find(item=>item.id===btn.dataset.checklistId);
       const requirement=checklist?.requirements.find(item=>item.id===btn.dataset.requirementId);
       const row=btn.closest('.requirement-row');
@@ -434,7 +434,7 @@ window.startProofPortApp = async (supabase, user) => {
       finally{btn.disabled=false}
     }));
 
-    $('[data-edit-checklist]').forEach(btn=>btn.addEventListener('click',()=>{
+    $$('[data-edit-checklist]').forEach(btn=>btn.addEventListener('click',()=>{
       if(activeRole==='viewer'){toast('Your workspace role is read-only.');return}
       const checklist=state.checklists.find(item=>item.id===btn.dataset.editChecklist);if(!checklist)return;
       editingChecklistId=checklist.id;
@@ -452,7 +452,7 @@ window.startProofPortApp = async (supabase, user) => {
       $('#checklist-form').scrollIntoView({behavior:'smooth',block:'center'});
       $('#c-buyer').focus();
     }));
-    $('[data-duplicate-checklist]').forEach(btn=>btn.addEventListener('click',async()=>{
+    $$('[data-duplicate-checklist]').forEach(btn=>btn.addEventListener('click',async()=>{
       if(activeRole==='viewer'){toast('Your workspace role is read-only.');return}
       const checklist=state.checklists.find(item=>item.id===btn.dataset.duplicateChecklist);if(!checklist)return;
       state.checklists.push({
@@ -468,7 +468,7 @@ window.startProofPortApp = async (supabase, user) => {
       await save();
       toast('Checklist duplicated without linked evidence or prior approvals.');
     }));
-    $('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
+    $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
     $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
     $$('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
       const previous=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
