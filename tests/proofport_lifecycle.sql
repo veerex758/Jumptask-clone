@@ -84,8 +84,22 @@ select set_config('request.jwt.claims','{"role":"service_role"}',true);
 select proofport_private.run_expiry_notification_worker(100) as processed_jobs;
 reset role;
 
-do $$
+-- Another tenant cannot read A's personal notification inbox.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','72727272-7272-4727-8727-727272727272',true);
+select set_config('request.jwt.claims','{"sub":"72727272-7272-4727-8727-727272727272","role":"authenticated"}',true);
+select set_config('proofport.life.cross_notifications',
+  (select count(*)::text from public.proofport_notifications where workspace_id=current_setting('proofport.life.workspace_a')::uuid and user_id='71717171-7171-4717-8717-717171717171'),true);
+reset role;
+
+do $
 begin
+  if has_column_privilege('authenticated','public.proofport_vendor_passports','snapshot','UPDATE') then
+    raise exception 'Authenticated users unexpectedly have UPDATE permission on passport snapshots';
+  end if;
+  if current_setting('proofport.life.cross_notifications')::int <> 0 then
+    raise exception 'Tenant B can read tenant A notifications';
+  end if;
   if current_setting('proofport.life.cross_passports')::int <> 0 then
     raise exception 'Tenant A can read tenant B passports';
   end if;
@@ -113,6 +127,8 @@ select jsonb_build_object(
  'tenant_b_passports_visible_to_a',current_setting('proofport.life.cross_passports')::int,
  'tenant_b_versions_visible_to_a',current_setting('proofport.life.cross_versions')::int,
  'notification_jobs_select_granted',current_setting('proofport.life.jobs_select_granted')::boolean,
+ 'passport_snapshot_update_granted',has_column_privilege('authenticated','public.proofport_vendor_passports','snapshot','UPDATE'),
+ 'tenant_a_notifications_visible_to_b',current_setting('proofport.life.cross_notifications')::int,
  'expiry_notification_created',exists(select 1 from public.proofport_notifications where workspace_id=current_setting('proofport.life.workspace_a')::uuid and document_id='life-a-doc' and notification_type='expires_in_7_days')
 ) as proofport_lifecycle_test_results;
 
