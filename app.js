@@ -558,7 +558,7 @@ window.startProofPortApp = async (supabase, user) => {
     if(p.logoStoragePath){
       try{
         const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(p.logoStoragePath,300);
-        if(!error&&data?.signedUrl)logoMarkup='<img class="passport-business-logo" src="'+escapeHtml(data.signedUrl)+'" alt="Business logo"/>';
+        if(!error&&data?.signedUrl)logoMarkup='<img class="passport-business-logo" style="max-width:120px;max-height:64px;object-fit:contain;display:block;margin:0 0 12px" src="'+escapeHtml(data.signedUrl)+'" alt="Business logo"/>';
       }catch(error){console.warn('Could not create a private business-logo preview URL',error)}
     }
     const docs=[...state.documents].sort((a,b)=>(a.category||'').localeCompare(b.category||''));
