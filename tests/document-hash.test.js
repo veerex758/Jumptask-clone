@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { hashDocumentBlob } from '../src/document-hash.js';
+import { findDuplicateDocument, hashDocumentBlob } from '../src/document-hash.js';
 
 test('SHA-256 hash is stable for identical document bytes', async () => {
   const first = new Blob(['ProofPort evidence file']);
@@ -22,7 +22,52 @@ test('hash is independent of filename and MIME metadata', async () => {
   assert.equal(await hashDocumentBlob(pdf, webcrypto), await hashDocumentBlob(renamed, webcrypto));
 });
 
-test('hashing rejects unsupported values and unavailable WebCrypto', async () => {
+test('duplicate matching finds identical bytes despite a different filename', async () => {
+  const original = new Blob(['identical evidence']);
+  const incoming = new File(['identical evidence'], 'renamed.pdf', { type: 'application/pdf' });
+  const documents = [{ id: 'doc-1', name: 'old-name.pdf', size: original.size }];
+  const result = await findDuplicateDocument(incoming, documents, async () => original, new Map(), webcrypto);
+  assert.equal(result.duplicate, documents[0]);
+  assert.match(result.hash, /^[a-f0-9]{64}$/);
+});
+
+test('duplicate matching ignores different-size documents without downloading them', async () => {
+  const documents = [{ id: 'doc-1', name: 'larger.pdf', size: 100 }];
+  let loads = 0;
+  const result = await findDuplicateDocument(new Blob(['small']), documents, async () => { loads += 1; }, new Map(), webcrypto);
+  assert.equal(result.duplicate, null);
+  assert.equal(loads, 0);
+});
+
+test('duplicate matching does not match different bytes of equal size', async () => {
+  const original = new Blob(['file A']);
+  const incoming = new Blob(['file B']);
+  const documents = [{ id: 'doc-1', name: 'file-a.pdf', size: original.size }];
+  const result = await findDuplicateDocument(incoming, documents, async () => original, new Map(), webcrypto);
+  assert.equal(result.duplicate, null);
+});
+
+test('duplicate matching caches existing hashes between checks', async () => {
+  const original = new Blob(['cached evidence']);
+  const documents = [{ id: 'doc-1', name: 'cached.pdf', size: original.size }];
+  const cache = new Map();
+  let loads = 0;
+  const load = async () => { loads += 1; return original; };
+  await findDuplicateDocument(new Blob(['different']), documents, load, cache, webcrypto);
+  await findDuplicateDocument(new Blob(['another']), documents, load, cache, webcrypto);
+  assert.equal(loads, 1);
+});
+
+test('duplicate matching can exclude the document being versioned', async () => {
+  const original = new Blob(['same bytes']);
+  const documents = [{ id: 'doc-1', name: 'current.pdf', size: original.size }];
+  const result = await findDuplicateDocument(original, documents, async () => original, new Map(), webcrypto, 'doc-1');
+  assert.equal(result.duplicate, null);
+});
+
+test('hashing rejects unsupported values, unavailable WebCrypto, and unreadable candidates', async () => {
   await assert.rejects(() => hashDocumentBlob('not a file', webcrypto), /Blob or File/);
   await assert.rejects(() => hashDocumentBlob(new Blob(['x']), {}), /unavailable/);
+  const doc = { id: 'doc-1', name: 'unreadable.pdf', size: 1 };
+  await assert.rejects(() => findDuplicateDocument(new Blob(['x']), [doc], async () => null, new Map(), webcrypto), /Could not inspect/);
 });
