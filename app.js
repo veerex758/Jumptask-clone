@@ -1,5 +1,6 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
+import { hashDocumentBlob } from './src/document-hash.js';
 import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
 
@@ -10,6 +11,7 @@ window.startProofPortApp = async (supabase, user) => {
   async function filePut(fileId,blob){transientFiles.set(fileId,blob)}
   async function fileGet(fileId){return transientFiles.get(fileId)||null}
   async function fileDelete(fileId){transientFiles.delete(fileId)}
+  const documentHashCache=new Map();
   const id=()=>crypto.randomUUID().replaceAll('-','').slice(0,24);
   const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   const blankState=()=>({profile:{name:'',legalName:'',registrationRef:'',offering:'',sector:'Retail & trade',industryCategory:'',country:'Nigeria',state:'',city:'',streetAddress:'',currency:'NGN',start:'',contact:'',contactEmail:'',telephone:'',website:'',identificationDetails:'',logoStoragePath:'',location:''},records:[],documents:[],checklists:[]});
@@ -30,6 +32,27 @@ window.startProofPortApp = async (supabase, user) => {
   let teamMembers=[];
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
+
+  async function inspectDuplicateDocument(file,excludeDocumentId=null){
+    const hash=await hashDocumentBlob(file);
+    for(const doc of state.documents){
+      if(doc.id===excludeDocumentId||Number(doc.size)!==Number(file.size))continue;
+      let existingHash=documentHashCache.get(doc.id);
+      if(!existingHash){
+        let existingFile=await fileGet(doc.id);
+        if(!existingFile&&doc.storagePath){
+          const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
+          if(error||!data)throw new Error(`Could not inspect existing document "${doc.name}": ${error?.message||'private file unavailable'}`);
+          existingFile=data;
+        }
+        if(!existingFile)throw new Error(`Could not inspect existing document "${doc.name}". Retry after refreshing the workspace.`);
+        existingHash=await hashDocumentBlob(existingFile);
+        documentHashCache.set(doc.id,existingHash);
+      }
+      if(existingHash===hash)return {hash,duplicate:doc};
+    }
+    return {hash,duplicate:null};
+  }
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
   async function loadCloudState(){
@@ -289,6 +312,8 @@ window.startProofPortApp = async (supabase, user) => {
     const doc=state.documents.find(item=>item.id===documentId);
     if(!doc)throw new Error('The document no longer exists in this workspace.');
     if(!isAcceptedDocument({type:file.type,size:file.size}))throw new Error('Use a supported PDF, JPEG, PNG, DOCX, XLSX or CSV file no larger than 10 MB.');
+    const inspection=await inspectDuplicateDocument(file,documentId);
+    if(inspection.duplicate)throw new Error(`This file already exists as "${inspection.duplicate.name}" in this workspace.`);
     const path=`${workspaceId}/${documentId}/versions/${crypto.randomUUID().replaceAll('-','')}-${safeObjectName(file.name||doc.name)}`;
     const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
     if(uploadError)throw new Error(`Private version upload failed: ${uploadError.message}`);
@@ -301,6 +326,7 @@ window.startProofPortApp = async (supabase, user) => {
       throw new Error(`Document version could not be recorded: ${updateError.message}`);
     }
     doc.storagePath=path;doc.size=file.size;doc.type=file.type;
+    documentHashCache.set(documentId,inspection.hash);
     try{
       await refreshDocumentVersions();
       const latest=documentVersions.filter(row=>row.document_id===doc.id).sort((a,b)=>b.version_number-a.version_number)[0];
@@ -744,7 +770,23 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function fillProfile(){const p=state.profile;$('#p-logo').value='';$('#p-logo-status').textContent=p.logoStoragePath?'A business logo is currently stored privately. Select a PNG or JPEG to replace it.':'PNG or JPEG, maximum 2 MB. Stored in your private ProofPort workspace.';$('#p-name').value=p.name||'';$('#p-legal-name').value=p.legalName||'';$('#p-registration').value=p.registrationRef||'';$('#p-offering').value=p.offering||'';$('#p-sector').value=p.sector||'Retail & trade';$('#p-industry-category').value=p.industryCategory||'';$('#p-country').value=p.country||'Nigeria';$('#p-state').value=p.state||'';$('#p-city').value=p.city||p.location||'';$('#p-address').value=p.streetAddress||'';$('#p-currency').value=p.currency||'NGN';$('#p-start').value=p.start||'';$('#p-contact').value=p.contact||'';$('#p-contact-email').value=p.contactEmail||'';$('#p-telephone').value=p.telephone||'';$('#p-website').value=p.website||'';$('#p-identification').value=p.identificationDetails||'';openModal('profile-modal')}
   function fillRecord(){ $('#record-form').reset();$('#r-date').value=today();$('#record-modal-title').textContent='Add business record';openModal('record-modal')}
-  $('#record-form').addEventListener('submit',async e=>{e.preventDefault();const amount=Number($('#r-amount').value);if(!Number.isFinite(amount)||amount<=0){toast('Enter a valid amount');return}const file=$('#r-file').files[0];if(file&&file.size>10*1024*1024){toast('Please attach a file smaller than 10 MB');return}let docId=null;if(file){docId=id();try{await filePut(docId,file)}catch(err){toast('Could not prepare the file for upload');return}state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,createdAt:new Date().toISOString()})}state.records.push({id:id(),type:$('#r-type').value,date:$('#r-date').value,amount,category:$('#r-category').value,party:$('#r-party').value.trim(),description:$('#r-description').value.trim(),reference:$('#r-reference').value.trim(),note:$('#r-note').value.trim(),documentId:docId,createdAt:new Date().toISOString()});save();closeModal('record-modal');toast('Saving business record…')});
+  $('#record-form').addEventListener('submit',async e=>{
+    e.preventDefault();const amount=Number($('#r-amount').value);
+    if(!Number.isFinite(amount)||amount<=0){toast('Enter a valid amount');return}
+    const file=$('#r-file').files[0];
+    if(file&&file.size>10*1024*1024){toast('Please attach a file smaller than 10 MB');return}
+    let docId=null;
+    if(file){
+      let inspection;
+      try{inspection=await inspectDuplicateDocument(file)}catch(error){toast(`Duplicate check failed: ${error.message}`);return}
+      if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
+      docId=id();
+      try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
+      state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,createdAt:new Date().toISOString()})
+    }
+    state.records.push({id:id(),type:$('#r-type').value,date:$('#r-date').value,amount,category:$('#r-category').value,party:$('#r-party').value.trim(),description:$('#r-description').value.trim(),reference:$('#r-reference').value.trim(),note:$('#r-note').value.trim(),documentId:docId,createdAt:new Date().toISOString()});
+    save();closeModal('record-modal');toast('Saving business record…')
+  });
   function fillDocument(){$('#document-form').reset();openModal('document-modal')}
   $('#document-form').addEventListener('submit',async e=>{
     e.preventDefault();const file=$('#d-file').files[0];
@@ -753,8 +795,11 @@ window.startProofPortApp = async (supabase, user) => {
     const issueDate=$('#d-issue-date').value,expiryDate=$('#d-expiry-date').value;
     if(issueDate&&!isValidDateISO(issueDate)||expiryDate&&!isValidDateISO(expiryDate)){toast('Enter valid issue and expiry dates');return}
     if(issueDate&&expiryDate&&expiryDate<issueDate){toast('Expiry date cannot be earlier than issue date');return}
+    let inspection;
+    try{inspection=await inspectDuplicateDocument(file)}catch(error){toast(`Duplicate check failed: ${error.message}`);return}
+    if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
     const docId=id();
-    try{await filePut(docId,file)}catch(err){toast('Could not prepare the file for upload');return}
+    try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
     state.documents.push({id:docId,name:$('#d-name').value.trim().slice(0,180),size:file.size,type:file.type,createdAt:new Date().toISOString(),category:$('#d-category').value,issuer:$('#d-issuer').value.trim().slice(0,160),issueDate,expiryDate,note:$('#d-note').value.trim().slice(0,1000)});
     save();closeModal('document-modal');toast('Saving document to private workspace…');
   });
