@@ -59,7 +59,9 @@ test('ZIP reader round-trips entries and verifies their CRC checksums', async ()
 test('ZIP reader rejects corrupt, unsafe and unsupported archives', async () => {
   const archive = createZipStore([{ name: 'backup.json', data: 'safe' }]);
   const corrupt = new Uint8Array(await archive.arrayBuffer());
-  corrupt[35] ^= 0xff;
+  const view = new DataView(corrupt.buffer);
+  const dataOffset = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+  corrupt[dataOffset] ^= 0xff;
   await assert.rejects(() => readZipStore(corrupt), /checksum/i);
 
   await assert.rejects(() => readZipStore(new Uint8Array([1, 2, 3])), /ZIP/i);
