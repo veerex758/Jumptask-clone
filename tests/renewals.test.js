@@ -40,7 +40,7 @@ test('renewal task list keeps all overdue items and excludes unknown or invalid 
 
 test('CSV export escapes quotes and includes a UTF-8 BOM and headers', () => {
   const csv = renewalTasksToCsv([{ name: 'Tax "Clearance"', category: 'Tax', issuer: 'FIRS', expiryDate: '2026-12-25', daysUntil: 14, status: 'Due soon', action: 'Start renewal now' }]);
-  assert.ok(csv.startsWith('\\uFEFF"Document","Category"'));
+  assert.ok(csv.startsWith('\uFEFF"Document","Category"'));
   assert.match(csv, /"Tax ""Clearance"""/);
   assert.match(csv, /"Due soon"/);
 });
