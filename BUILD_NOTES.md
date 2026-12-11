@@ -27,6 +27,7 @@
 | 20261211203749_proofport_checklist_completion_rules.sql | Per-checklist completion target, optional-requirement inclusion and expiring-soon planning policy |
 | 20261211204811_proofport_webhook_receipt_hardening.sql | Durable signed webhook receipt metadata, bounded retry/dead-letter state and idempotent payment finaliser |
 | 20261211205636_proofport_document_fingerprint_uniqueness.sql | Nullable document SHA-256 fingerprints and workspace-scoped unique index |
+| 20261211210012_proofport_workspace_activity_notifications.sql | Workspace activity notifications, per-user in-app preferences, event triggers and expiry-worker preference filtering |
 
 The Supabase project is shared at the database-project level with a separate commerce_* model. ProofPort migrations and worker code only modify ProofPort tables, the existing documents table and ProofPort's private storage bucket. No commerce_* tables or functions are included in this lifecycle work.
 
@@ -44,6 +45,7 @@ The Supabase project is shared at the database-project level with a separate com
   - tests/proofport_membership_security.sql: membership and create-workspace permission boundaries.
   - tests/proofport_checklist_completion_rules.sql: new completion-rule defaults, valid persistence and check-constraint rejection; all synthetic rows rolled back.
   - tests/proofport_document_fingerprint_uniqueness.sql: same-workspace duplicate hash rejected, identical hash allowed in another business, RLS hides the other tenant's row, malformed hash rejected; synthetic rows rolled back.
+  - tests/proofport_activity_notifications.sql: per-member document event delivery and notification preference opt-out; synthetic users/workspaces/documents were rolled back.
   - tests/paystack_webhook_receipt.sql: signed receipt idempotency, duplicate delivery counts, retry progression, eight-attempt exhaustion and terminal-state preservation; all synthetic webhook rows rolled back.
 - The current Supabase security advisor shows two authenticated SECURITY DEFINER RPC warnings: proofport_create_workspace and proofport_set_requirement_review. Both are authenticated-only, have an empty search_path and perform explicit auth.uid()/workspace-membership validation; retain them as documented exceptions rather than weakening their functionality. Leaked-password protection remains disabled because the connected Supabase plan does not expose the setting.
 - CI is the release gate for dependency vulnerability audit, JavaScript syntax, checklist/domain/ZIP unit tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow. Recheck the current PR run before treating its latest test changes as green.
@@ -51,12 +53,12 @@ The Supabase project is shared at the database-project level with a separate com
 ## Known operational limits
 
 - Team invitation emails depend on Supabase Auth SMTP/email and redirect URL settings. Existing Auth accounts can be attached to a workspace without sending a new invite.
-- Expiry processing creates in-app notifications only. Email/SMS/WhatsApp are not configured.
+- Workspace activity triggers and expiry processing create per-user in-app notifications; each user can pause new inbox events. Email/SMS/WhatsApp delivery is not configured.
 - A revoked Vendor Passport is no longer an active ProofPort record; a downloaded/printed copy cannot be recalled.
 - The full portable ZIP includes current document originals only, not earlier retained versions.
 - Full ZIP backups are limited to 1,000 documents plus the backup manifest, 20,000 activity records, 500 checklists and 50 MB total uncompressed content. Current originals are included; older document version history is not. Restore merges records/documents and replaces the business profile; test it on disposable workspaces before relying on it as disaster recovery.
 - The webhook receipt-hardening migration is applied and tested in the database, but the updated Edge Function source has not yet been deployed. Provider redelivery is the current retry mechanism; a scheduled worker and safe operator replay/reconciliation are still required.
 - Malware scanning/content disarm and independent security review are not implemented. Use synthetic/redacted files for external pilot testing until those controls are added.
-- Enable leaked-password protection in Supabase Auth before onboarding external pilot users.
+- Leaked-password protection is disabled and cannot be enabled on the connected Supabase plan; upgrading the project plan is an owner decision.
 
 Production remains disabled. The feature branch must pass CI and complete the external security/operational release gates before public launch.
