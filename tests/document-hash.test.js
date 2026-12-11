@@ -54,7 +54,7 @@ test('duplicate matching caches existing hashes between checks', async () => {
   let loads = 0;
   const load = async () => { loads += 1; return original; };
   await findDuplicateDocument(new Blob(['different']), documents, load, cache, webcrypto);
-  await findDuplicateDocument(new Blob(['another']), documents, load, cache, webcrypto);
+  await findDuplicateDocument(new Blob(['other doc bytes']), documents, load, cache, webcrypto);
   assert.equal(loads, 1);
 });
 
