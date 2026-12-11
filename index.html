@@ -74,6 +74,7 @@
       <button data-page="records"><span class="nav-ico">≋</span>Activity records</button>
       <button data-page="vault"><span class="nav-ico">▤</span>Evidence vault</button>
       <button data-page="checklists"><span class="nav-ico">☷</span>Buyer checklists</button>
+      <button data-page="notifications"><span class="nav-ico">◷</span>Notifications <span class="pill warn" id="notification-count"></span></button>
       <button data-page="passport"><span class="nav-ico">▣</span>Vendor Passport</button>
       <button data-page="assistant"><span class="nav-ico">✦</span>Procurement assistant</button>
       <button data-page="billing"><span class="nav-ico">◈</span>Plans & billing</button>
@@ -137,10 +138,17 @@
         <div id="print-sheet" style="display:none"></div>
       </section>
 
+      <section class="page" id="page-notifications">
+        <div class="heading-row"><div><div class="eyebrow">Renewal monitoring</div><h1>Document notifications.</h1><div class="sub">Database-scheduled in-app alerts for supplier documents approaching expiry. Alerts are private to each workspace member and remain here until dismissed.</div></div><span class="pill self" id="notification-unread-count">0 unread</span></div>
+        <div id="notification-list"></div>
+        <div class="footer-note">Notifications are currently in-app only. Email and WhatsApp delivery are not enabled; no external messages are claimed to have been sent.</div>
+      </section>
+
       <section class="page" id="page-passport">
-        <div class="heading-row"><div><div class="eyebrow">Portable supplier profile</div><h1>Your Vendor Passport.</h1><div class="sub">A reusable cover sheet and document index for vendor onboarding. The original source files remain separate and must be submitted where requested.</div></div><div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="passport-edit">Edit profile</button><button class="btn primary" id="print-passport">↓ Export passport PDF</button></div></div>
+        <div class="heading-row"><div><div class="eyebrow">Portable supplier profile</div><h1>Your Vendor Passport.</h1><div class="sub">A reusable cover sheet and document index for vendor onboarding. The original source files remain separate and must be submitted where requested.</div></div><div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="passport-edit">Edit profile</button><button class="btn" id="issue-passport">Issue Vendor Passport</button><button class="btn primary" id="print-passport">↓ Export passport PDF</button></div></div>
         <div class="passport-preview" id="passport-preview"></div>
-        <div class="footer-note no-print">The PDF is generated through your browser's print dialog. Select “Save as PDF”. The recipient should review source documents independently before relying on the information.</div>
+        <div class="card no-print" style="margin-top:16px"><div class="card-head"><div><h3>Issued Vendor Passports</h3><p>Each issue creates an immutable snapshot. Revocation is permanent and does not erase its audit record.</p></div></div><div id="passport-issuance-list"></div></div>
+        <div class="footer-note no-print">The PDF is generated through your browser's print dialog. Select “Save as PDF”. Issuing a passport records the snapshot and issue number; revocation prevents it remaining an active ProofPort-issued record.</div>
       </section>
 
       <section class="page" id="page-assistant">
@@ -160,7 +168,7 @@
         <div class="heading-row"><div><div class="eyebrow">Workspace settings</div><h1>Control your business data.</h1><div class="sub">Your supplier information is stored in your signed-in cloud workspace. Workspace permissions are enforced by the database.</div></div></div>
         <div class="grid settings-grid">
           <div class="card"><div class="card-head"><div><h3>Business profile</h3><p>Details displayed on your Vendor Passport</p></div><button class="btn small" id="settings-edit">Edit</button></div><div class="settings-row"><b id="settings-business">Business name not set</b><span>Business name</span></div><div class="settings-row"><b id="settings-sector">Not set</b><span>Sector</span></div><div class="settings-row"><b id="settings-country">Nigeria</b><span>Country</span></div><div class="settings-row"><b id="settings-start">Not set</b><span>Operating since</span></div></div>
-          <div class="card"><div class="card-head"><div><h3>Backup & portability</h3><p>Keep your records under your control</p></div></div><p style="font-size:10px;color:var(--muted);line-height:1.6">Download your supplier metadata as JSON. Original documents remain in private cloud storage and are not included in this export.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="backup-export">↓ Download backup</button></div><div class="callout">This export contains profile, checklist and record metadata only. It does not contain original document files. Secure self-service restore is not enabled in this release.</div></div>
+          <div class="card"><div class="card-head"><div><h3>Backup & portability</h3><p>Keep your records and current original files under your control</p></div></div><p style="font-size:10px;color:var(--muted);line-height:1.6">Download a ZIP backup of the current supplier profile, activity records, buyer checklists, document metadata and current original files. Restore merges those records into this workspace without deleting existing records.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="backup-export">↓ Download full ZIP backup</button><button class="btn" id="backup-restore">↑ Restore from backup</button><input class="hide" type="file" id="backup-restore-file" accept=".zip,.json,application/zip,application/json"/></div><div class="callout">The archive is limited to 50 MB. Restoring an older metadata-only JSON backup cannot recreate original files that were never included. Current originals are restored as new base versions; prior version history remains in the source workspace.</div></div>
           <div class="card"><div class="card-head"><div><h3>Free workflow helpers</h3><p>Small safeguards that run without paid services</p></div></div><div class="settings-row"><b>Evidence gap check</b><span>Flags records without a supporting document.</span></div><div class="settings-row"><b>Monthly activity summary</b><span>Calculates recorded revenue, expenses and evidence coverage.</span></div><div class="settings-row"><b>CSV statement import</b><span>Bring in exported transaction data from a spreadsheet or bank CSV.</span></div><div class="settings-row"><b>Printable evidence passport</b><span>Creates a PDF locally using your browser.</span></div></div>
           <div class="card"><div class="card-head"><div><h3>Clear workspace data</h3><p>Remove saved supplier records from this workspace</p></div></div><p style="font-size:10px;color:var(--muted);line-height:1.6">This action deletes your supplier records and profile from the cloud workspace. Download an export first if you need a copy.</p><button class="btn danger" id="reset-data">Clear workspace data</button></div>
         </div>
@@ -207,6 +215,7 @@
   <div class="form-group full"><label for="d-note">Internal note (optional)</label><textarea id="d-note" rows="2" placeholder="Renewal contact, application context or reminder"></textarea></div>
   </div><div class="callout">ProofPort records the document details you provide. It does not check authenticity, legal validity or whether a buyer will accept the document.</div></div><div class="modal-foot"><button type="button" class="btn" data-close="document-modal">Cancel</button><button class="btn primary" type="submit">Save to vault</button></div></form></div></div>
 
+<div class="modal-backdrop" id="versions-modal"><div class="modal"><div class="modal-head"><h3 id="version-modal-title">Document version history</h3><button class="close" data-close="versions-modal">×</button></div><div class="modal-body"><div id="version-list"></div><div class="callout">Restoring a previous file creates a new current version. Existing versions remain in the history.</div></div><div class="modal-foot"><button class="btn" data-close="versions-modal">Close</button></div></div></div>
 <div class="toast" id="toast"></div>
 <script type="module" src="/src/main.js"></script>
 </body>
