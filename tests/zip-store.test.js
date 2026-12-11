@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createZipStore, crc32 } from '../src/zip-store.js';
+import { createZipStore, crc32, readZipStore } from '../src/zip-store.js';
 
 test('CRC-32 matches the standard check value', () => {
   assert.equal(crc32('123456789'), 0xcbf43926);
@@ -41,4 +41,27 @@ test('ZIP builder rejects traversal, duplicate names and oversized packs', () =>
   assert.throws(() => createZipStore([{ name: '../escape.txt', data: 'x' }]), /parent-directory/);
   assert.throws(() => createZipStore([{ name: 'a.txt', data: 'x' }, { name: 'a.txt', data: 'y' }]), /Duplicate/);
   assert.throws(() => createZipStore([{ name: 'a.txt', data: new Uint8Array(50 * 1024 * 1024 + 1) }]), /50 MB/);
+});
+
+
+test('ZIP reader round-trips entries and verifies their CRC checksums', async () => {
+  const original = [
+    { name: 'backup.json', data: JSON.stringify({ format: 'proofport-full-backup-v1' }) },
+    { name: 'documents/doc-1/current.pdf', data: new Uint8Array([37, 80, 68, 70, 0, 1, 2, 255]) },
+  ];
+  const archive = createZipStore(original, { date: new Date('2026-12-11T12:00:00.000Z') });
+  const entries = await readZipStore(archive);
+  assert.deepEqual(entries.map((entry) => entry.name), original.map((entry) => entry.name));
+  assert.equal(new TextDecoder().decode(entries[0].data), original[0].data);
+  assert.deepEqual([...entries[1].data], [...original[1].data]);
+});
+
+test('ZIP reader rejects corrupt, unsafe and unsupported archives', async () => {
+  const archive = createZipStore([{ name: 'backup.json', data: 'safe' }]);
+  const corrupt = new Uint8Array(await archive.arrayBuffer());
+  corrupt[35] ^= 0xff;
+  await assert.rejects(() => readZipStore(corrupt), /checksum/i);
+
+  await assert.rejects(() => readZipStore(new Uint8Array([1, 2, 3])), /ZIP/i);
+  await assert.rejects(() => readZipStore(archive, { maxBytes: 2 }), /size|limit/i);
 });
