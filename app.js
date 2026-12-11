@@ -28,6 +28,7 @@ window.startProofPortApp = async (supabase, user) => {
   let recentPaymentAttempts=[];
   let documentVersions=[];
   let notifications=[];
+  let notificationPreference={in_app_enabled:true,email_enabled:false};
   let renewalCalendarCursor=new Date();
   let passports=[];
   let teamMembers=[];
@@ -73,7 +74,7 @@ window.startProofPortApp = async (supabase, user) => {
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     availablePlans=planRows;
     recentPaymentAttempts=paymentRows;
-    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,passportRows]=await Promise.all([
+    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,notificationPreferenceRows,passportRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
       checked(supabase.from('activity_records').select('*').eq('workspace_id',workspaceId),'Activity records'),
@@ -83,7 +84,8 @@ window.startProofPortApp = async (supabase, user) => {
       checked(supabase.from('proofport_requirement_reviews').select('*').eq('workspace_id',workspaceId),'Requirement review overrides'),
       checked(supabase.from('proofport_requirement_review_events').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Requirement review audit history'),
       checked(supabase.from('proofport_document_versions').select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at').eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history'),
-      checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications'),
+      checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Workspace notifications'),
+      checked(supabase.from('proofport_notification_preferences').select('*').eq('workspace_id',workspaceId).eq('user_id',user.id).limit(1),'Notification preferences'),
       checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
     ]);
     const p=profileRows[0]||{};
@@ -113,6 +115,7 @@ window.startProofPortApp = async (supabase, user) => {
     };
     documentVersions=versionRows;
     notifications=notificationRows;
+    notificationPreference=notificationPreferenceRows[0]||{in_app_enabled:true,email_enabled:false};
     passports=passportRows;
     persistedIds.documents=new Set(docRows.map(x=>x.id));
     persistedIds.records=new Set(recordRows.map(x=>x.id));
@@ -1160,7 +1163,7 @@ window.startProofPortApp = async (supabase, user) => {
 
   async function refreshNotifications(){
     notifications=await checked(supabase.from('proofport_notifications').select('*')
-      .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications');
+      .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Workspace notifications');
     renderNotifications();
   }
   function renderNotifications(){
@@ -1168,12 +1171,44 @@ window.startProofPortApp = async (supabase, user) => {
     const visible=notifications.filter(item=>!item.dismissed_at);
     const unread=visible.filter(item=>!item.read_at).length;
     const count=$('#notification-count');if(count)count.textContent=unread?String(unread):'';
-    const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=`${unread} unread`;
-    host.innerHTML=visible.length?visible.map(item=>`<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>${escapeHtml(item.title)}</b><p>${fmtDate(String(item.created_at).slice(0,10))} · Expires ${fmtDate(item.expiry_date)}</p></div><i class="pill ${item.read_at?'self':'warn'}">${item.read_at?'Read':'Unread'}</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">${escapeHtml(item.message)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${item.read_at?'':`<button class="btn small" data-read-notification="${item.id}">Mark read</button>`}<button class="btn small" data-dismiss-notification="${item.id}">Dismiss</button><button class="btn small" data-goto="vault">Open evidence vault</button></div></article>`).join(''):'<div class="empty"><strong>No expiry notifications</strong>ProofPort will show alerts here when document expiry dates enter the 30-day renewal window.</div>';
+    const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=unread+' unread';
+    const preferenceToggle=$('#notification-inapp-enabled');
+    if(preferenceToggle)preferenceToggle.checked=notificationPreference.in_app_enabled!==false;
+    const kindLabels={
+      document_uploaded:'Evidence upload',document_replaced:'Evidence replacement',
+      document_metadata_updated:'Evidence details',business_profile_created:'Business profile',
+      profile_updated:'Business profile',checklist_created:'Buyer checklist',
+      checklist_updated:'Buyer checklist',requirement_added:'Buyer requirement',
+      requirement_updated:'Buyer requirement',evidence_mapped:'Evidence matching',
+      requirement_reviewed:'Requirement review',subscription_changed:'Billing update',
+      expires_in_30_days:'Renewal reminder',expires_in_7_days:'Renewal reminder',expired:'Expired evidence'
+    };
+    function destinationFor(item){
+      if(item.entity_type==='document')return 'vault';
+      if(item.entity_type==='checklist'||item.entity_type==='requirement')return 'checklists';
+      if(item.entity_type==='subscription')return 'billing';
+      return 'overview';
+    }
+    host.innerHTML=visible.length?visible.map(item=>{
+      const detail=item.expiry_date?'Expires '+fmtDate(item.expiry_date):(kindLabels[item.notification_type]||'Workspace activity');
+      const destination=item.entity_type?destinationFor(item):'vault';
+      const destinationLabel=destination==='vault'?'Open evidence vault':destination==='checklists'?'Open buyer checklists':destination==='billing'?'Open billing':'Open dashboard';
+      const readButton=item.read_at?'':'<button class="btn small" data-read-notification="'+escapeHtml(item.id)+'">Mark read</button>';
+      return '<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>'+escapeHtml(item.title)+'</b><p>'+fmtDate(String(item.created_at).slice(0,10))+' · '+escapeHtml(detail)+'</p></div><i class="pill '+(item.read_at?'self':'warn')+'">'+(item.read_at?'Read':'Unread')+'</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">'+escapeHtml(item.message)+'</p><div style="display:flex;gap:8px;flex-wrap:wrap">'+readButton+'<button class="btn small" data-dismiss-notification="'+escapeHtml(item.id)+'">Dismiss</button><button class="btn small" data-goto="'+destination+'">'+destinationLabel+'</button></div></article>';
+    }).join(''):'<div class="empty"><strong>No notifications yet</strong>Workspace events and document-expiry reminders will appear here for the active business.</div>';
     $$('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
     $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
   }
+  $('#notification-inapp-enabled')?.addEventListener('change',async event=>{
+    const enabled=Boolean(event.target.checked);
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,in_app_enabled:enabled,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){event.target.checked=!enabled;toast('Notification preference was not saved: '+error.message);return}
+    notificationPreference=data;
+    toast(enabled?'In-app activity alerts enabled.':'New in-app activity alerts paused for this workspace.');
+  });
   function renderRenewalCalendar(){
     const host=$('#renewal-calendar-grid');if(!host)return;
     const year=renewalCalendarCursor.getFullYear(),month=renewalCalendarCursor.getMonth();
