@@ -8,3 +8,19 @@ export async function hashDocumentBlob(blob, cryptoProvider = globalThis.crypto)
   const digest = await cryptoProvider.subtle.digest('SHA-256', await blob.arrayBuffer());
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+
+export async function findDuplicateDocument(file, documents, loadDocumentBlob, hashCache = new Map(), cryptoProvider = globalThis.crypto, excludeDocumentId = null) {
+  const hash = await hashDocumentBlob(file, cryptoProvider);
+  for (const document of documents) {
+    if (document.id === excludeDocumentId || Number(document.size) !== Number(file.size)) continue;
+    let existingHash = hashCache.get(document.id);
+    if (!existingHash) {
+      const existingBlob = await loadDocumentBlob(document);
+      if (!existingBlob) throw new Error(`Could not inspect existing document "${document.name}".`);
+      existingHash = await hashDocumentBlob(existingBlob, cryptoProvider);
+      hashCache.set(document.id, existingHash);
+    }
+    if (existingHash === hash) return { hash, duplicate: document };
+  }
+  return { hash, duplicate: null };
+}
