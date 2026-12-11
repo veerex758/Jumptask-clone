@@ -120,7 +120,9 @@ try:
         page.locator("#auth-form button[type='submit']").click()
         page.locator("#welcome-title").wait_for(state="visible",timeout=20000)
         assert page.locator(".app").is_visible()
-        assert page.locator("#workspace-select").input_value()==WORKSPACE_ID
+        page.wait_for_function("document.querySelector('#workspace-select')?.options.length > 0",timeout=20000)
+        selected_workspace=page.locator("#workspace-select").input_value()
+        assert selected_workspace==WORKSPACE_ID, f"Unexpected active workspace: {selected_workspace}"
         assert "Onboarding Supplier workspace" in page.locator("#workspace-select").inner_text()
         assert page.locator("#billing-current-plan").inner_text()=="Founding pilot"
         page.locator(".nav button[data-page='settings']").click()
