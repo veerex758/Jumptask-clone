@@ -320,6 +320,7 @@ window.startProofPortApp = async (supabase, user) => {
     }).eq('workspace_id',workspaceId).eq('id',documentId);
     if(updateError){
       await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});
+      if(updateError.code==='23505'&&String(updateError.message||'').includes('content_sha256'))throw new Error('Another workspace member added this exact file while you were updating it. Refresh the evidence vault and use the existing document.');
       throw new Error(`Document version could not be recorded: ${updateError.message}`);
     }
     doc.storagePath=path;doc.size=file.size;doc.type=file.type;doc.contentSha256=inspection.hash;
