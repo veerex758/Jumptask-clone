@@ -109,3 +109,7 @@ This integration currently provisions a fixed paid period after one successful v
 The Supabase security advisor currently flags leaked-password protection as disabled. Enable it in the Supabase Auth password/security settings before inviting external pilot customers. The `proofport_create_workspace` RPC is intentionally callable by authenticated users only; it checks the caller's `auth.uid()`, bounds the business name, uses an empty search path and creates a workspace for that caller. Treat the corresponding SECURITY DEFINER linter warning as a documented, reviewed exception rather than granting broader execution.
 
 See [tests/provider_acceptance.md](./tests/provider_acceptance.md) for the test-mode setup and acceptance sequence.
+
+## Buyer-specific submission packs
+
+Each buyer checklist can export a ZIP containing the original files mapped to its requirements, an `INDEX.txt`, and a `requirements.csv`. The export uses the signed-in member's existing private Storage permissions, does not create public links, and stops if a file cannot be downloaded completely. Packs are limited to 50 MB total and 10 MB per original file. The index marks ProofPort's output as supplier-prepared material; it is not document verification, legal certification, or a guarantee of buyer acceptance.
