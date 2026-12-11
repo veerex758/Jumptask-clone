@@ -1,6 +1,6 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
-import { createZipStore } from './src/zip-store.js';
+import { createZipStore, readZipStore } from './src/zip-store.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -21,6 +21,9 @@ window.startProofPortApp = async (supabase, user) => {
   let activePlan={plan_key:'free',status:'free',current_period_end:null};
   let availablePlans=[];
   let recentPaymentAttempts=[];
+  let documentVersions=[];
+  let notifications=[];
+  let passports=[];
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
@@ -46,16 +49,19 @@ window.startProofPortApp = async (supabase, user) => {
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     availablePlans=planRows;
     recentPaymentAttempts=paymentRows;
-    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows]=await Promise.all([
+    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,versionRows,notificationRows,passportRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
       checked(supabase.from('activity_records').select('*').eq('workspace_id',workspaceId),'Activity records'),
       checked(supabase.from('procurement_checklists').select('*').eq('workspace_id',workspaceId),'Buyer checklists'),
       checked(supabase.from('procurement_requirements').select('*').eq('workspace_id',workspaceId).order('sort_order'),'Checklist requirements'),
-      checked(supabase.from('checklist_requirement_documents').select('*').eq('workspace_id',workspaceId),'Document mappings')
+      checked(supabase.from('checklist_requirement_documents').select('*').eq('workspace_id',workspaceId),'Document mappings'),
+      checked(supabase.from('proofport_document_versions').select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at').eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history'),
+      checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications'),
+      checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
     ]);
     const p=profileRows[0]||{};
-    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,createdAt:d.created_at}]));
+    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
     const mappedByRequirement=new Map(mappingRows.map(m=>[m.requirement_id,m.document_id]));
     const reqsByChecklist=new Map();
     for(const req of requirementRows){if(!reqsByChecklist.has(req.checklist_id))reqsByChecklist.set(req.checklist_id,[]);reqsByChecklist.get(req.checklist_id).push({id:req.id,label:req.label,documentId:mappedByRequirement.get(req.id)||null})}
@@ -65,6 +71,9 @@ window.startProofPortApp = async (supabase, user) => {
       records:recordRows.map(r=>({id:r.id,type:r.record_type,date:r.record_date,amount:Number(r.amount),category:r.category,party:r.counterparty,description:r.description,reference:r.reference,note:r.note,documentId:r.document_id,createdAt:r.created_at})),
       checklists:checklistRows.map(c=>({id:c.id,buyer:c.buyer,opportunity:c.opportunity,deadline:c.deadline||'',reviewedOn:c.reviewed_on,source:c.source,createdAt:c.created_at,requirements:reqsByChecklist.get(c.id)||[]}))
     };
+    documentVersions=versionRows;
+    notifications=notificationRows;
+    passports=passportRows;
     persistedIds.documents=new Set(docRows.map(x=>x.id));
     persistedIds.records=new Set(recordRows.map(x=>x.id));
     persistedIds.checklists=new Set(checklistRows.map(x=>x.id));
@@ -86,8 +95,11 @@ window.startProofPortApp = async (supabase, user) => {
     const currentDocIds=new Set(state.documents.map(d=>d.id));
     const removedDocIds=[...persistedIds.documents].filter(docId=>!currentDocIds.has(docId));
     if(removedDocIds.length){
-      const oldDocs=await checked(supabase.from('documents').select('id,storage_path').eq('workspace_id',workspaceId).in('id',removedDocIds),'Removed document lookup');
-      const paths=oldDocs.map(d=>d.storage_path).filter(Boolean);
+      const [oldDocs,oldVersions]=await Promise.all([
+        checked(supabase.from('documents').select('id,storage_path').eq('workspace_id',workspaceId).in('id',removedDocIds),'Removed document lookup'),
+        checked(supabase.from('proofport_document_versions').select('storage_path').eq('workspace_id',workspaceId).in('document_id',removedDocIds),'Removed document versions')
+      ]);
+      const paths=[...new Set([...oldDocs.map(d=>d.storage_path),...oldVersions.map(v=>v.storage_path)].filter(Boolean))];
       if(paths.length){const {error}=await supabase.storage.from(BUCKET).remove(paths);if(error)throw new Error(`Private file deletion: ${error.message}`)}
       const {error}=await supabase.from('documents').delete().eq('workspace_id',workspaceId).in('id',removedDocIds);
       if(error)throw new Error(`Document deletion: ${error.message}`);
@@ -165,7 +177,7 @@ window.startProofPortApp = async (supabase, user) => {
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='billing')renderBilling()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications')refreshNotifications().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
@@ -212,7 +224,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
-    renderRecords();renderVault();renderChecklists();renderPassport();renderWorkspaceControls();renderBilling();
+    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderWorkspaceControls();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
   async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? The supporting file will remain in the document vault.'))return;state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
@@ -235,11 +247,83 @@ window.startProofPortApp = async (supabase, user) => {
       const status=expiryInfo(d);const sizeLabel=d.size<1024?'<1':(d.size/1024).toFixed(0);
       const linked=state.records.find(r=>r.documentId===d.id);
       const canDelete=['owner','admin'].includes(activeRole);
-      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button>${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
+      const canEdit=['owner','admin','member'].includes(activeRole);
+      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
     }).join('');
     $('#vault-empty').classList.toggle('hide',docs.length>0);
-    $$('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
+    $('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
+    $('[data-doc-versions]').forEach(b=>b.addEventListener('click',()=>showDocumentVersions(b.dataset.docVersions)));
+    $('[data-new-doc-version]').forEach(b=>b.addEventListener('click',()=>chooseDocumentVersionFile(b.dataset.newDocVersion)));
     $$('[data-delete-doc]').forEach(b=>b.addEventListener('click',()=>removeDoc(b.dataset.deleteDoc)));
+  }
+  function safeObjectName(value){
+    return String(value||'document').normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g,'-').replace(/^[.-]+|[.-]+$/g,'').slice(0,100)||'document';
+  }
+  async function refreshDocumentVersions(){
+    documentVersions=await checked(supabase.from('proofport_document_versions')
+      .select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at')
+      .eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history');
+  }
+  async function uploadDocumentVersion(documentId,file){
+    if(!['owner','admin','member'].includes(activeRole))throw new Error('Your workspace role cannot upload a document version.');
+    const doc=state.documents.find(item=>item.id===documentId);
+    if(!doc)throw new Error('The document no longer exists in this workspace.');
+    if(!isAcceptedDocument({type:file.type,size:file.size}))throw new Error('Use a supported PDF, JPEG, PNG, DOCX, XLSX or CSV file no larger than 10 MB.');
+    const path=`${workspaceId}/${documentId}/versions/${crypto.randomUUID().replaceAll('-','')}-${safeObjectName(file.name||doc.name)}`;
+    const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
+    if(uploadError)throw new Error(`Private version upload failed: ${uploadError.message}`);
+    const previous={storagePath:doc.storagePath,size:doc.size,type:doc.type};
+    const {error:updateError}=await supabase.from('documents').update({
+      storage_path:path,size_bytes:file.size,mime_type:file.type,updated_at:new Date().toISOString()
+    }).eq('workspace_id',workspaceId).eq('id',documentId);
+    if(updateError){
+      await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});
+      throw new Error(`Document version could not be recorded: ${updateError.message}`);
+    }
+    doc.storagePath=path;doc.size=file.size;doc.type=file.type;
+    try{await refreshDocumentVersions()}catch(error){console.error('Could not refresh document version history',error)}
+    renderVault();
+    toast('New document version saved. Previous originals remain in private storage.');
+    return previous;
+  }
+  function chooseDocumentVersionFile(documentId){
+    const input=document.createElement('input');input.type='file';
+    input.accept='.pdf,.jpg,.jpeg,.png,.docx,.xlsx,.csv';
+    input.addEventListener('change',async()=>{
+      const file=input.files?.[0];if(!file)return;
+      try{await uploadDocumentVersion(documentId,file)}
+      catch(error){toast(error.message||'Document version upload failed')}
+      finally{input.remove()}
+    },{once:true});
+    input.click();
+  }
+  async function showDocumentVersions(documentId){
+    const doc=state.documents.find(item=>item.id===documentId);if(!doc)return;
+    await refreshDocumentVersions();
+    const rows=documentVersions.filter(item=>item.document_id===documentId).sort((a,b)=>b.version_number-a.version_number);
+    $('#version-modal-title').textContent=`Version history · ${doc.name}`;
+    $('#version-list').innerHTML=rows.length?rows.map(row=>{
+      const current=row.storage_path===doc.storagePath;
+      return `<article class="card" style="padding:12px;margin-bottom:8px"><div class="card-head"><div><b>Version ${row.version_number}${current?' · Current':''}</b><p>${fmtDate(String(row.created_at).slice(0,10))} · ${Math.round(Number(row.size_bytes||0)/1024)} KB · ${escapeHtml(row.mime_type)}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-version="${row.id}">Download</button>${current||!['owner','admin','member'].includes(activeRole)?'':`<button class="btn small" data-restore-version="${row.id}">Restore as new version</button>`}</div></div><small>${escapeHtml(row.change_note||'Stored private version')}</small></article>`;
+    }).join(''):'<p>No version records were found for this document.</p>';
+    $('[data-download-version]').forEach(button=>button.addEventListener('click',()=>downloadStoredVersion(button.dataset.downloadVersion,doc.name)));
+    $('[data-restore-version]').forEach(button=>button.addEventListener('click',()=>restoreStoredVersion(button.dataset.restoreVersion,doc)));
+    openModal('versions-modal');
+  }
+  async function downloadStoredVersion(versionId,filename){
+    const version=documentVersions.find(item=>item.id===versionId);if(!version)return;
+    const {data,error}=await supabase.storage.from(BUCKET).download(version.storage_path);
+    if(error||!data)throw new Error(`Private version download failed: ${error?.message||'file unavailable'}`);
+    download(filename,data);
+  }
+  async function restoreStoredVersion(versionId,doc){
+    const version=documentVersions.find(item=>item.id===versionId);if(!version)return;
+    if(!confirm(`Restore version ${version.version_number} of "${doc.name}" as a new current version? The existing current file will remain in version history.`))return;
+    const {data,error}=await supabase.storage.from(BUCKET).download(version.storage_path);
+    if(error||!data)throw new Error(`Private version download failed: ${error?.message||'file unavailable'}`);
+    const file=new File([data],doc.name,{type:version.mime_type||doc.type||'application/octet-stream'});
+    await uploadDocumentVersion(doc.id,file);
+    closeModal('versions-modal');
   }
   async function downloadDoc(did){const d=state.documents.find(x=>x.id===did);if(!d||!d.storagePath){toast('The private file is not available yet');return}const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(d.storagePath,60);if(error){toast(`Could not create private download link: ${error.message}`);return}const a=document.createElement('a');a.href=data.signedUrl;a.download=d.name;a.rel='noopener';a.click()}
   async function removeDoc(did){if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can delete stored files.');return}if(!confirm('Delete this document? The related record will remain but lose its attachment.'))return;await fileDelete(did).catch(()=>{});state.documents=state.documents.filter(x=>x.id!==did);state.records.forEach(r=>{if(r.documentId===did)r.documentId=null});save();toast('Saving document deletion…')}
@@ -385,6 +469,65 @@ window.startProofPortApp = async (supabase, user) => {
   });
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
   $('#c-reviewed').value=today();
+  function buildPassportSnapshot(){
+    const readiness=calculateReadiness(state.profile,state.documents,state.checklists,today());
+    return {
+      schema:'proofport-vendor-passport-v1',
+      generatedAt:new Date().toISOString(),
+      business:JSON.parse(JSON.stringify(state.profile)),
+      readiness,
+      documents:state.documents.map(doc=>({
+        name:doc.name,category:doc.category||'Other',issuer:doc.issuer||'',
+        issueDate:doc.issueDate||null,expiryDate:doc.expiryDate||null,
+        sizeBytes:Number(doc.size||0),mimeType:doc.type||'',versionNumber:Number(doc.versionNumber||1),
+        expiryStatus:expiryInfo(doc)
+      })),
+      checklists:state.checklists.map(checklist=>({
+        buyer:checklist.buyer,opportunity:checklist.opportunity,source:checklist.source,
+        reviewedOn:checklist.reviewedOn,deadline:checklist.deadline||null,
+        requirements:checklist.requirements.map(requirement=>{
+          const doc=state.documents.find(item=>item.id===requirement.documentId);
+          return {label:requirement.label,documentName:doc?.name||null,status:requirementStatus(requirement).label};
+        })
+      })),
+      activity:state.records.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(record=>({
+        date:record.date,type:record.type,amount:record.amount,currency:state.profile.currency,
+        description:record.description,counterparty:record.party||'',documentAttached:Boolean(record.documentId)
+      })),
+      declaration:'Supplier-generated preparation snapshot. ProofPort does not authenticate documents, certify legal compliance, decide tender eligibility or guarantee buyer acceptance.'
+    };
+  }
+  function renderIssuedPassports(){
+    const host=$('#passport-issuance-list');if(!host)return;
+    const canRevoke=['owner','admin'].includes(activeRole);
+    host.innerHTML=passports.length?passports.map(passport=>`<div class="provenance-row"><span><b>${escapeHtml(passport.passport_number)}</b><small style="display:block;color:#77839a;margin-top:3px">Issued ${fmtDate(String(passport.issued_at).slice(0,10))}${passport.revoked_at?' · Revoked '+fmtDate(String(passport.revoked_at).slice(0,10)):''}</small>${passport.revoke_reason?`<small style="display:block;color:#77839a">${escapeHtml(passport.revoke_reason)}</small>`:''}</span><span style="display:flex;align-items:center;gap:8px"><i class="pill ${passport.status==='active'?'current':'expired'}">${passport.status==='active'?'Active':'Revoked'}</i>${canRevoke&&passport.status==='active'?`<button class="btn small danger" data-revoke-passport="${passport.id}">Revoke</button>`:''}</span></div>`).join(''):'<p>No Vendor Passport has been issued for this workspace yet.</p>';
+    $('[data-revoke-passport]').forEach(button=>button.addEventListener('click',()=>revokePassport(button.dataset.revokePassport)));
+  }
+  async function issuePassport(){
+    if(!['owner','admin'].includes(activeRole)){toast('Only a workspace owner or admin can issue a Vendor Passport.');return}
+    if(!state.profile.name.trim()){toast('Complete the business profile before issuing a Vendor Passport.');return}
+    if(!confirm('Issue a dated, immutable Vendor Passport snapshot for this workspace? You can revoke it later.'))return;
+    const {data,error}=await supabase.from('proofport_vendor_passports').insert({
+      workspace_id:workspaceId,created_by:user.id,snapshot:buildPassportSnapshot()
+    }).select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').single();
+    if(error)throw new Error(`Vendor Passport issuance failed: ${error.message}`);
+    passports=[data,...passports];renderIssuedPassports();
+    toast(`Vendor Passport ${data.passport_number} issued.`);
+  }
+  async function revokePassport(passportId){
+    if(!['owner','admin'].includes(activeRole)){toast('Only a workspace owner or admin can revoke a Vendor Passport.');return}
+    const passport=passports.find(item=>item.id===passportId);if(!passport||passport.status!=='active')return;
+    if(!confirm(`Permanently revoke Vendor Passport ${passport.passport_number}? This cannot be undone.`))return;
+    const reason=prompt('Reason for revocation (optional):')||'';
+    const {data,error}=await supabase.from('proofport_vendor_passports').update({
+      status:'revoked',revoked_at:new Date().toISOString(),revoked_by:user.id,revoke_reason:reason.trim().slice(0,500)
+    }).eq('workspace_id',workspaceId).eq('id',passportId)
+      .select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').single();
+    if(error)throw new Error(`Vendor Passport revocation failed: ${error.message}`);
+    passports=passports.map(item=>item.id===passportId?data:item);
+    renderIssuedPassports();toast(`Vendor Passport ${data.passport_number} revoked permanently.`);
+  }
+
   function renderPassport(){
     const p=state.profile,readiness=calculateReadiness(p,state.documents,state.checklists,today());
     const docs=[...state.documents].sort((a,b)=>(a.category||'').localeCompare(b.category||''));
@@ -399,6 +542,8 @@ window.startProofPortApp = async (supabase, user) => {
     }).join(''):'<p>No buyer-specific checklist has been added.</p>';
     const projectRows=state.records.length?state.records.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(r=>`<div class="provenance-row"><span>${escapeHtml(r.description)}<small style="display:block;color:#77839a;margin-top:3px">${fmtDate(r.date)} · ${escapeHtml(r.party||r.category||'Business activity')}</small></span><b>${r.documentId?'File attached':'Owner-reported'}</b></div>`).join(''):'<p>No project or activity records have been added.</p>';
     $('#passport-preview').innerHTML=`<div class="passport-cover"><div class="eyebrow">ProofPort · Supplier evidence profile</div><h2>${escapeHtml(p.name||'Your business name')}</h2><p>${escapeHtml(p.sector||'Business sector not set')} · ${escapeHtml([p.location,p.country].filter(Boolean).join(', ')||'Location not set')}</p><p style="margin-top:8px">${escapeHtml(p.offering||'Goods / services not provided')}</p><p style="margin-top:16px">Vendor Passport · Generated ${fmtDate(today())}</p></div><div class="passport-stats"><div class="passport-stat"><span>Readiness score</span><b>${readiness.score}/100</b></div><div class="passport-stat"><span>Documents indexed</span><b>${docs.length}</b></div><div class="passport-stat"><span>Renewal warnings</span><b>${readiness.expiring.length}</b></div><div class="passport-stat"><span>Expired documents</span><b>${readiness.expired.length}</b></div></div><div class="passport-section"><h3>1. Supplier identity and business details</h3><div class="provenance-row"><span>Business / trading name</span><b>${escapeHtml(p.name||'Not provided')}</b></div><div class="provenance-row"><span>Registration reference</span><b>${escapeHtml(p.registrationRef||'Not provided')}</b></div><div class="provenance-row"><span>Goods / services supplied</span><b>${escapeHtml(p.offering||'Not provided')}</b></div><div class="provenance-row"><span>Sector</span><b>${escapeHtml(p.sector||'Not provided')}</b></div><div class="provenance-row"><span>Country / location</span><b>${escapeHtml([p.location,p.country].filter(Boolean).join(', ')||'Not provided')}</b></div><div class="provenance-row"><span>Operating since</span><b>${p.start?fmtDate(p.start):'Not provided'}</b></div><div class="provenance-row"><span>Business contact</span><b>${escapeHtml(p.contact||'Not provided')}</b></div></div><div class="passport-section"><h3>2. Supplier readiness overview</h3><p><b>${readiness.band}</b> · ${readiness.score}/100. Profile details ${readiness.profileScore}/20; core evidence ${readiness.evidenceScore}/45; document freshness ${readiness.freshnessScore}/20${readiness.checklistScore===null?'':`; buyer checklist mapping ${readiness.checklistScore}/15`}.</p><p>Open gaps: ${escapeHtml([...readiness.missingProfile,...readiness.missingEvidence].join('; ')||'No profile or core evidence gaps detected')}. ${readiness.checklistGaps.length} buyer checklist item(s) need review.</p></div><div class="passport-section"><h3>3. Vendor document register</h3>${docRows}<p>The index describes files supplied by the business owner. It does not certify that a document is authentic, legally valid, sufficient or accepted by any buyer. Original source files must be submitted separately when requested.</p></div><div class="passport-section"><h3>4. Buyer-specific procurement preparation</h3>${checklistRows}<p>Each checklist is based on the source or notice entered by the supplier. Re-check the buyer's current instructions before relying on it.</p></div><div class="passport-section"><h3>5. Selected project / activity references</h3>${projectRows}<p>Project and activity details are owner-supplied descriptions. ProofPort does not confirm delivery, contract value, payment, or client endorsement.</p></div><div class="notice"><b>Important declaration</b><br/>This Vendor Passport is a supplier-generated summary for organising onboarding information. It is not an official vendor approval, statutory certificate, procurement prequalification, independent audit, document authenticity check or guarantee of contract award. Recipients should validate original files with the issuer and apply their own procurement rules.</div><div style="margin-top:16px;font-size:8px;color:#8b95a6">Generated by ProofPort · ${fmtDate(today())} · Supplier-owned workspace · Currency: ${escapeHtml(p.currency||'NGN')}</div>`;
+  }
+    renderIssuedPassports();
   }
   function fillProfile(){const p=state.profile;$('#p-name').value=p.name||'';$('#p-registration').value=p.registrationRef||'';$('#p-offering').value=p.offering||'';$('#p-sector').value=p.sector||'Retail & trade';$('#p-country').value=p.country||'Nigeria';$('#p-currency').value=p.currency||'NGN';$('#p-start').value=p.start||'';$('#p-contact').value=p.contact||'';$('#p-location').value=p.location||'';openModal('profile-modal')}
   function fillRecord(){ $('#record-form').reset();$('#r-date').value=today();$('#record-modal-title').textContent='Add business record';openModal('record-modal')}
@@ -421,17 +566,159 @@ window.startProofPortApp = async (supabase, user) => {
   $('#record-search').addEventListener('input',renderRecords);$('#record-filter').addEventListener('change',renderRecords);
   $('#vault-search')?.addEventListener('input',renderVault);$('#vault-status')?.addEventListener('change',renderVault);
   $('#print-passport').onclick=()=>{renderPassport();window.print()};
+  $('#issue-passport')?.addEventListener('click',()=>issuePassport().catch(error=>toast(error.message)));
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   function isValidDateISO(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
   async function exportBackup(){
-    const payload={format:'proofport-metadata-export-v1',exportedAt:new Date().toISOString(),workspaceId,profile:state.profile,records:state.records,documents:state.documents.map(({storagePath,...metadata})=>metadata),checklists:state.checklists};
-    download('proofport-metadata-'+today()+'.json',new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
-    toast('Workspace metadata exported. Original files remain in private cloud storage.');
+    if(state.documents.some(document=>!document.storagePath))throw new Error('Every document must finish syncing before a full backup can be created.');
+    const archiveFiles=[];
+    const documentManifest=[];
+    let totalBytes=0;
+    for(const doc of state.documents){
+      const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
+      if(error||!data)throw new Error(`Could not back up ${doc.name}: ${error?.message||'private file unavailable'}`);
+      const bytes=new Uint8Array(await data.arrayBuffer());
+      if(bytes.length>10*1024*1024||Number(doc.size)>0&&bytes.length!==Number(doc.size))throw new Error(`${doc.name}: source file size check failed; the backup was stopped.`);
+      totalBytes+=bytes.length;
+      if(totalBytes>50*1024*1024)throw new Error('Workspace originals exceed the 50 MB backup limit. Export a smaller workspace or divide it into separate workspaces.');
+      const path=`documents/${doc.id}/${safeObjectName(doc.name)}`;
+      archiveFiles.push({name:path,data:bytes});
+      const {storagePath, ...metadata}=doc;
+      documentManifest.push({...metadata,archivePath:path});
+    }
+    const payload={
+      format:'proofport-full-backup-v1',
+      exportedAt:new Date().toISOString(),
+      businessProfile:state.profile,
+      documents:documentManifest,
+      records:state.records,
+      checklists:state.checklists,
+      note:'This portable backup contains the current original file for each document. Older document versions remain in the source workspace version history and are not included in this portable archive.'
+    };
+    archiveFiles.unshift({name:'backup.json',data:JSON.stringify(payload,null,2)});
+    download(`proofport-full-backup-${today()}.zip`,createZipStore(archiveFiles));
+    toast(`Full backup downloaded · ${documentManifest.length} original file(s) included.`);
   }
-  $('#backup-export').onclick=exportBackup;$('#quick-export').onclick=exportBackup;
+  async function restoreBackupFile(file){
+    if(!['owner','admin'].includes(activeRole)){throw new Error('Only a workspace owner or admin can restore workspace data.')}
+    let payload;let files=new Map();
+    if(file.name.toLowerCase().endsWith('.json')){
+      payload=JSON.parse(await file.text());
+      if(payload.format!=='proofport-metadata-export-v1')throw new Error('Unsupported JSON backup format.');
+    }else{
+      const entries=await readZipStore(file,{maxBytes:50*1024*1024,maxEntries:64});
+      files=new Map(entries.map(entry=>[entry.name,entry.data]));
+      const metadata=files.get('backup.json');
+      if(!metadata)throw new Error('The ZIP does not contain backup.json.');
+      payload=JSON.parse(new TextDecoder().decode(metadata));
+      if(payload.format!=='proofport-full-backup-v1')throw new Error('Unsupported ProofPort backup archive.');
+    }
+    if(!payload||!payload.businessProfile&&!payload.profile||!Array.isArray(payload.documents)||!Array.isArray(payload.records)||!Array.isArray(payload.checklists)){
+      if(payload?.format==='proofport-metadata-export-v1'){
+        if(!payload.profile||!Array.isArray(payload.documents)||!Array.isArray(payload.records)||!Array.isArray(payload.checklists))throw new Error('The metadata backup structure is incomplete.');
+      }else throw new Error('The backup structure is incomplete.');
+    }
+    if(payload.documents.length>1000||payload.records.length>20000||payload.checklists.length>500)throw new Error('The backup exceeds ProofPort restore limits.');
+    const legacy=payload.format==='proofport-metadata-export-v1';
+    const sourceProfile=payload.businessProfile||payload.profile||{};
+    const sourceDocuments=payload.documents;
+    const docIdMap=new Map();
+    const restoredDocuments=[];
+    const uploadedPaths=[];
+    let totalBytes=0;
+    try{
+      for(const source of sourceDocuments){
+        const archivePath=source.archivePath;
+        const bytes=archivePath?files.get(archivePath):null;
+        if(!bytes)continue; // Legacy metadata-only exports contain no source files.
+        const fileType=String(source.type||source.mimeType||source.mime_type||'');
+        const fileBlob=new Blob([bytes],{type:fileType});
+        if(!isAcceptedDocument({type:fileType,size:bytes.length}))throw new Error(`${source.name||'Document'}: unsupported file type or size in backup.`);
+        totalBytes+=bytes.length;
+        if(totalBytes>50*1024*1024)throw new Error('Restored originals exceed the 50 MB limit.');
+        const newDocumentId=id();
+        const path=getStoragePath(workspaceId,newDocumentId,source.name||'restored-document');
+        const {error}=await supabase.storage.from(BUCKET).upload(path,fileBlob,{contentType:fileType,upsert:false});
+        if(error)throw new Error(`Could not restore ${source.name||'document'}: ${error.message}`);
+        uploadedPaths.push(path);
+        docIdMap.set(source.id,newDocumentId);
+        restoredDocuments.push({
+          id:newDocumentId,name:String(source.name||'Restored document').slice(0,180),
+          size:bytes.length,type:fileType,category:source.category||'Other',issuer:source.issuer||'',
+          issueDate:source.issueDate||source.issue_date||'',expiryDate:source.expiryDate||source.expiry_date||'',
+          note:source.note||'Restored from a ProofPort backup',storagePath:path,
+          versionNumber:1,createdAt:source.createdAt||new Date().toISOString()
+        });
+      }
+
+      const restoredRecords=payload.records.map(record=>({
+        ...record,id:id(),documentId:record.documentId&&docIdMap.has(record.documentId)?docIdMap.get(record.documentId):null
+      }));
+      const restoredChecklists=payload.checklists.map(checklist=>({
+        ...checklist,id:id(),
+        requirements:(checklist.requirements||[]).map(requirement=>({
+          ...requirement,id:id(),
+          documentId:requirement.documentId&&docIdMap.has(requirement.documentId)?docIdMap.get(requirement.documentId):null
+        }))
+      }));
+      const profile=sourceProfile;
+      const confirmation=[
+        `Backup date: ${payload.exportedAt||'not recorded'}`,
+        `Original files to restore: ${restoredDocuments.length}`,
+        `Activity records to add: ${restoredRecords.length}`,
+        `Buyer checklists to add: ${restoredChecklists.length}`,
+        legacy?'This is an older metadata-only backup; original document files are not present.':'Current original document files will be uploaded to this workspace’s private bucket.',
+        'Restore merges the backup into the active workspace and replaces its business profile. Existing records are not deleted. Document IDs are regenerated to avoid collisions.'
+      ].join('\n');
+      if(!confirm(confirmation+'\n\nContinue restoring into this workspace?')){
+        if(uploadedPaths.length)await supabase.storage.from(BUCKET).remove(uploadedPaths);
+        return;
+      }
+      const previousState=state;
+      state={
+        ...state,
+        profile:{
+          name:profile.name||'',registrationRef:profile.registrationRef||profile.registration_ref||'',
+          offering:profile.offering||'',sector:profile.sector||'Retail & trade',
+          country:profile.country||'Nigeria',currency:profile.currency||'NGN',
+          start:profile.start||profile.operating_since||'',contact:profile.contact||'',location:profile.location||''
+        },
+        documents:[...state.documents,...restoredDocuments],
+        records:[...state.records,...restoredRecords],
+        checklists:[...state.checklists,...restoredChecklists]
+      };
+      render();
+      setSyncStatus('Restoring…');
+      try{
+        await syncCloudState();
+        setSyncStatus('Saved');
+        try{await refreshDocumentVersions()}catch{}
+        toast(`Backup restored · ${restoredDocuments.length} original file(s), ${restoredRecords.length} records and ${restoredChecklists.length} checklists added.`);
+      }catch(error){
+        // Keep the imported in-memory state and uploaded files so the owner can retry;
+        // deleting objects after a partial database write could orphan metadata.
+        setSyncStatus('Restore needs retry');
+        console.error('ProofPort backup restore incomplete',error);
+        throw new Error(`Restore was only partially saved. Do not remove the uploaded backup objects. Retry syncing or inspect this workspace before retrying: ${error.message}`);
+      }
+    }catch(error){
+      if(!state.documents.some(document=>uploadedPaths.includes(document.storagePath))&&uploadedPaths.length){
+        await supabase.storage.from(BUCKET).remove(uploadedPaths).catch(()=>{});
+      }
+      throw error;
+    }
+  }
+  $('#backup-export').onclick=()=>exportBackup().catch(error=>toast(error.message));
+  $('#quick-export').onclick=()=>exportBackup().catch(error=>toast(error.message));
+  $('#backup-restore')?.addEventListener('click',()=>$('#backup-restore-file').click());
+  $('#backup-restore-file')?.addEventListener('change',async event=>{
+    const file=event.target.files?.[0];if(!file)return;
+    try{await restoreBackupFile(file)}catch(error){toast(error.message||'Backup restore failed')}
+    finally{event.target.value=''}
+  });
   function csvCell(value){let text=String(value??'');if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"'}
   $('#csv-export').onclick=()=>{const rows=[['date','type','amount','currency','category','counterparty','description','reference','document_attached'],...state.records.map(r=>[r.date,r.type,r.amount,state.profile.currency,r.category,r.party,r.description,r.reference,!!r.documentId])];const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n');download('proofport-records-'+today()+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));toast('CSV exported')};
-  async function clearWorkspace(confirmFirst=true){if(confirmFirst&&!confirm('Delete all ProofPort records, documents and profile data from this workspace? Export metadata first if needed.'))return;for(const d of state.documents)await fileDelete(d.id).catch(()=>{});state={profile:{name:'',registrationRef:'',offering:'',sector:'Retail & trade',country:'Nigeria',currency:'NGN',start:'',contact:'',location:''},records:[],documents:[],checklists:[]};save();toast('Workspace changes queued')};
+  async function clearWorkspace(confirmFirst=true){if(confirmFirst&&!confirm('Delete all ProofPort records, documents, document versions and profile data from this workspace? Create a full ZIP backup first if needed.'))return;state={profile:{name:'',registrationRef:'',offering:'',sector:'Retail & trade',country:'Nigeria',currency:'NGN',start:'',contact:'',location:''},records:[],documents:[],checklists:[]};save();toast('Workspace changes queued')};
   $('#reset-data').onclick=()=>clearWorkspace(true);
   // CSV import: supported columns include date, amount, type/direction, description/narration, category, counterparty/party, reference.
   const importBtn=document.createElement('input');importBtn.type='file';importBtn.accept='.csv,text/csv';importBtn.className='hide';document.body.append(importBtn);const importControl=document.createElement('button');importControl.className='btn small';importControl.textContent='↑ Import CSV';$('#csv-export').before(importControl);importControl.onclick=()=>importBtn.click();
@@ -516,6 +803,31 @@ window.startProofPortApp = async (supabase, user) => {
       const control=$(selector);if(control)control.disabled=!canEdit;
     });
   }
+  async function refreshNotifications(){
+    notifications=await checked(supabase.from('proofport_notifications').select('*')
+      .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications');
+    renderNotifications();
+  }
+  function renderNotifications(){
+    const host=$('#notification-list');if(!host)return;
+    const visible=notifications.filter(item=>!item.dismissed_at);
+    const unread=visible.filter(item=>!item.read_at).length;
+    const count=$('#notification-count');if(count)count.textContent=unread?String(unread):'';
+    const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=`${unread} unread`;
+    host.innerHTML=visible.length?visible.map(item=>`<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>${escapeHtml(item.title)}</b><p>${fmtDate(String(item.created_at).slice(0,10))} · Expires ${fmtDate(item.expiry_date)}</p></div><i class="pill ${item.read_at?'self':'warn'}">${item.read_at?'Read':'Unread'}</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">${escapeHtml(item.message)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${item.read_at?'':`<button class="btn small" data-read-notification="${item.id}">Mark read</button>`}<button class="btn small" data-dismiss-notification="${item.id}">Dismiss</button><button class="btn small" data-goto="vault">Open evidence vault</button></div></article>`).join(''):'<div class="empty"><strong>No expiry notifications</strong>ProofPort will show alerts here when document expiry dates enter the 30-day renewal window.</div>';
+    $('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
+    $('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
+    host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
+  }
+  async function updateNotification(notificationId,changes){
+    const {data,error}=await supabase.from('proofport_notifications').update(changes)
+      .eq('workspace_id',workspaceId).eq('id',notificationId)
+      .select('*').single();
+    if(error)throw new Error(`Notification update failed: ${error.message}`);
+    notifications=notifications.map(item=>item.id===notificationId?data:item);
+    renderNotifications();
+  }
+
   function renderBilling(){
     const plan=(activePlan.plan_key||'free').toLowerCase();
     const status=(activePlan.status||'free').replaceAll('_',' ');
