@@ -26,12 +26,10 @@ export function buildRenewalCalendar(documents = [], year, month) {
       expiryDate: document.expiryDate,
     }))
     .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.name.localeCompare(b.name));
-  const eventsByDate = Object.groupBy
-    ? Object.groupBy(events, (event) => event.expiryDate)
-    : events.reduce((groups, event) => {
-      (groups[event.expiryDate] ||= []).push(event);
-      return groups;
-    }, {});
+  const eventsByDate = events.reduce((groups, event) => {
+    (groups[event.expiryDate] ||= []).push(event);
+    return groups;
+  }, {});
   return {
     year,
     month,
