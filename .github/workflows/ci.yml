@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+          cache: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -23,6 +27,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Dependency security audit
         run: npm audit --audit-level=high
+      - name: Type-check Supabase Paystack webhook
+        run: deno check --no-lock supabase/functions/paystack-webhook/index.ts
       - name: Syntax and domain tests
         run: |
           npm run check
