@@ -73,11 +73,11 @@ test('hashing rejects unsupported values, unavailable WebCrypto, and unreadable 
 });
 
 test('existing document hashes are passed to persistence callback exactly once', async () => {
-  const original = new Blob(['stored evidence']);
+  const original = new Blob(['file A']);
   const document = { id: 'doc-hash-persist', name: 'stored.pdf', size: original.size };
   const persisted = [];
   const result = await findDuplicateDocument(
-    new Blob(['new and different evidence']),
+    new Blob(['file B']),
     [document],
     async () => original,
     new Map(),
@@ -92,11 +92,11 @@ test('existing document hashes are passed to persistence callback exactly once',
 });
 
 test('persisted fingerprints are exposed to the callback even when cached', async () => {
-  const original = new Blob(['cached fingerprint']);
+  const original = new Blob(['file A']);
   const document = { id: 'doc-hash-cached', name: 'cached.pdf', size: original.size };
   const hash = await hashDocumentBlob(original, webcrypto);
   const cache = new Map([[document.id, hash]]);
   let callbacks = 0;
-  await findDuplicateDocument(new Blob(['different length']), [document], async () => original, cache, webcrypto, null, async () => { callbacks += 1; });
+  await findDuplicateDocument(new Blob(['file B']), [document], async () => original, cache, webcrypto, null, async () => { callbacks += 1; });
   assert.equal(callbacks, 1);
 });
