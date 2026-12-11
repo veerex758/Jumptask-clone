@@ -405,7 +405,24 @@ window.startProofPortApp = async (supabase, user) => {
       await save();
       toast('Requirement evidence mapping saved. Any previous review was cleared.');
     }));
-    $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
+    $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',async()=>{
+      const checklist=state.checklists.find(item=>item.id===btn.dataset.checklistId);
+      const requirement=checklist?.requirements.find(item=>item.id===btn.dataset.requirementId);
+      if(!requirement)return;
+      if(requirement.manualOverrideStatus){
+        const {error}=await supabase.rpc('proofport_set_requirement_review',{
+          p_workspace_id:workspaceId,p_requirement_id:requirement.id,p_status:null,
+          p_reason:'Suggested evidence changed the mapping; the previous human review is no longer current.'
+        });
+        if(error){toast('Could not clear the previous review: '+error.message);return}
+        requirement.manualOverrideStatus=null;
+        requirement.manualOverrideReason='';
+        requirement.manualReviewedAt=null;
+      }
+      requirement.documentId=btn.dataset.documentId;
+      await save();
+      toast('Suggested evidence linked. The previous review was cleared; review the new file before submission.');
+    }));
     $$('[data-save-requirement-review]').forEach(btn=>btn.addEventListener('click',async()=>{
       const checklist=state.checklists.find(item=>item.id===btn.dataset.checklistId);
       const requirement=checklist?.requirements.find(item=>item.id===btn.dataset.requirementId);
@@ -438,6 +455,7 @@ window.startProofPortApp = async (supabase, user) => {
       if(activeRole==='viewer'){toast('Your workspace role is read-only.');return}
       const checklist=state.checklists.find(item=>item.id===btn.dataset.editChecklist);if(!checklist)return;
       editingChecklistId=checklist.id;
+      $('#c-cancel-edit').hidden=false;
       $('#c-buyer').value=checklist.buyer||'';
       $('#c-opportunity').value=checklist.opportunity||'';
       $('#c-description').value=checklist.description||'';
@@ -604,11 +622,19 @@ window.startProofPortApp = async (supabase, user) => {
     };
     if(previous)Object.assign(previous,updatedChecklist);else state.checklists.push(updatedChecklist);
     editingChecklistId=null;
+    $('#c-cancel-edit').hidden=true;
     $('#checklist-form').reset();
     $('#checklist-form button[type="submit"]').textContent='Create checklist';
     $('#c-reviewed').value=today();
     save();
     toast(previous?'Buyer checklist updated':'Buyer checklist created');
+  });
+  $('#c-cancel-edit').addEventListener('click',()=>{
+    editingChecklistId=null;
+    $('#checklist-form').reset();
+    $('#checklist-form button[type="submit"]').textContent='Create checklist';
+    $('#c-cancel-edit').hidden=true;
+    $('#c-reviewed').value=today();
   });
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
   $('#c-reviewed').value=today();
