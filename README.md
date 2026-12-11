@@ -146,3 +146,8 @@ The migration set adds private version history, immutable Vendor Passport snapsh
 - Enable Supabase Auth leaked-password protection before inviting external pilot users. The current Supabase advisor reports it is disabled.
 - The scheduled worker creates in-app alerts only. Do not claim email or WhatsApp delivery until a provider is explicitly configured and tested.
 - Malware scanning/content disarm is not included in this pilot build. Do not accept highly sensitive source files until upload scanning, retention policy and an independent security review are complete.
+
+
+## Duplicate document detection
+
+Before a new evidence file or business-record attachment is accepted, ProofPort calculates a SHA-256 digest and compares it with same-size files already stored in the active workspace. Existing private files are downloaded only when their size matches the incoming file, and their digests are cached for the current browser session. Matching content is rejected even when filenames differ. The comparison is workspace-scoped and does not send document bytes to an external service. This browser-side check is a usability safeguard; it is not an atomic database uniqueness guarantee for simultaneous uploads by different workspace members.
