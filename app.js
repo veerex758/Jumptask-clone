@@ -159,9 +159,9 @@ window.startProofPortApp = async (supabase, user) => {
 
     const currentChecklistIds=new Set(state.checklists.map(c=>c.id));
     await deleteRemoved('procurement_checklists',persistedIds.checklists,currentChecklistIds);
-    const checklistRows=state.checklists.map(c=>({id:c.id,workspace_id:workspaceId,buyer:c.buyer,opportunity:c.opportunity,deadline:c.deadline||null,reviewed_on:c.reviewedOn,source:c.source,created_at:c.createdAt||now,updated_at:now}));
+    const checklistRows=state.checklists.map(c=>({id:c.id,workspace_id:workspaceId,buyer:c.buyer,opportunity:c.opportunity,description:c.description||'',validity_rule:c.validityRule||'',additional_conditions:c.additionalConditions||'',status:c.status||'draft',deadline:c.deadline||null,reviewed_on:c.reviewedOn,source:c.source,created_at:c.createdAt||now,updated_at:now}));
     if(checklistRows.length){const {error}=await supabase.from('procurement_checklists').upsert(checklistRows,{onConflict:'id'});if(error)throw new Error(`Buyer checklists: ${error.message}`)}
-    const requirementRows=state.checklists.flatMap(c=>c.requirements.map((r,index)=>({id:r.id,workspace_id:workspaceId,checklist_id:c.id,label:r.label,sort_order:index})));
+    const requirementRows=state.checklists.flatMap(c=>c.requirements.map((r,index)=>({id:r.id,workspace_id:workspaceId,checklist_id:c.id,label:r.label,sort_order:index,is_mandatory:r.isMandatory!==false,validity_rule:r.validityRule||c.validityRule||'',additional_conditions:r.additionalConditions||c.additionalConditions||''})));
     const requirementIds=new Set(requirementRows.map(r=>r.id));
     const oldRequirements=await checked(supabase.from('procurement_requirements').select('id').eq('workspace_id',workspaceId),'Existing checklist requirements');
     const staleRequirements=oldRequirements.map(r=>r.id).filter(reqId=>!requirementIds.has(reqId));
