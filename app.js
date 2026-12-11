@@ -1,5 +1,5 @@
 
-import { getExpiryInfo, getStoragePath, isAcceptedDocument } from './src/domain.js';
+import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -15,14 +15,28 @@ window.startProofPortApp = async (supabase, user) => {
   let workspaceId=null;
   let saveChain=Promise.resolve();
   const persistedIds={documents:new Set(),records:new Set(),checklists:new Set()};
+  let availableWorkspaces=[];
+  let activeRole='owner';
+  let activePlan={plan_key:'free',status:'free',current_period_end:null};
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
   async function loadCloudState(){
-    const membership=await checked(supabase.from('workspace_members').select('workspace_id,role').eq('user_id',user.id).limit(1),'Workspace membership');
+    const membership=await checked(supabase.from('workspace_members').select('workspace_id,role').eq('user_id',user.id),'Workspace membership');
     if(!membership.length)throw new Error('No supplier workspace is linked to this account. Contact support before adding documents.');
-    workspaceId=membership[0].workspace_id;
+    const memberWorkspaceIds=membership.map(item=>item.workspace_id);
+    const workspaceRows=await checked(supabase.from('workspaces').select('id,name').in('id',memberWorkspaceIds),'Supplier businesses');
+    const namesById=new Map(workspaceRows.map(item=>[item.id,item.name]));
+    availableWorkspaces=membership.map(item=>({id:item.workspace_id,name:namesById.get(item.workspace_id)||'Supplier business',role:item.role}));
+    const workspacePreferenceKey=`proofport-active-workspace:${user.id}`;
+    const storedWorkspaceId=localStorage.getItem(workspacePreferenceKey);
+    const selectedMembership=availableWorkspaces.find(item=>item.id===storedWorkspaceId)||availableWorkspaces[0];
+    workspaceId=selectedMembership.id;
+    activeRole=selectedMembership.role;
+    if(storedWorkspaceId!==workspaceId)localStorage.setItem(workspacePreferenceKey,workspaceId);
+    const subscriptionRows=await checked(supabase.from('proofport_subscriptions').select('plan_key,status,current_period_end').eq('workspace_id',workspaceId).limit(1),'Workspace plan');
+    activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
@@ -127,6 +141,7 @@ window.startProofPortApp = async (supabase, user) => {
   }
 
   async function save(){
+    if(activeRole==='viewer'){toast('This workspace is read-only for your role.');return Promise.resolve()}
     render();setSyncStatus('Saving…');
     saveChain=saveChain.catch(()=>{}).then(syncCloudState).then(()=>{setSyncStatus('Saved');}).catch(error=>{setSyncStatus('Sync error');console.error('ProofPort cloud save failed',error);toast(`Not saved: ${error.message}`);});
     return saveChain;
@@ -141,7 +156,7 @@ window.startProofPortApp = async (supabase, user) => {
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
   function documentStats(){
@@ -151,50 +166,66 @@ window.startProofPortApp = async (supabase, user) => {
   function totals(){const inc=state.records.filter(r=>r.type==='income').reduce((a,r)=>a+Number(r.amount),0);const exp=state.records.filter(r=>r.type==='expense').reduce((a,r)=>a+Number(r.amount),0);const backed=state.records.filter(r=>r.documentId).length;return {inc,exp,net:inc-exp,backed,coverage:state.records.length?Math.round(backed/state.records.length*100):0}}
   function badge(r){if(r.documentId)return '<span class="pill doc">▣ Document attached</span>';return '<span class="pill self">◌ Self-reported</span>'}
   function render(){
-    const t=totals(),p=state.profile,d=documentStats();
+    const t=totals(),p=state.profile,d=documentStats(),readiness=calculateReadiness(p,state.documents,state.checklists,today());
     $('#demo-notice').style.display=(p.name==='Northstar Trading Co.'&&state.records.some(r=>(r.note||'').includes('Sample record')))?'flex':'none';
     $('#welcome-title').textContent=p.name?`Vendor workspace · ${p.name}`:'Get your supplier documents ready.';
     $('#hero-name').textContent=p.name||'One organised supplier profile. Many opportunities.';
-    const health=d.total?Math.round(d.current/d.total*100):0;
-    $('#hero-coverage').textContent=d.total?health+'%':'—';
-    $('#hero-stat-caption').textContent=d.total?`${d.expired} expired · ${d.expiring} expiring soon`:'No vendor documents yet';
+    $('#hero-coverage').textContent=readiness.score+'%';
+    $('#hero-stat-caption').textContent=`${readiness.band} · ${d.expired} expired · ${d.expiring} expiring soon`;
     $('#metric-revenue').textContent=d.total;
-    $('#metric-expenses').textContent=d.current;
+    $('#metric-expenses').textContent=`${readiness.missingEvidence.length}/5`;
     $('#metric-net').textContent=d.expiring;
     $('#metric-docs').textContent=d.expired;
-    $('#metric-records').textContent=`${d.unknown} with no expiry date · ${state.records.length} activity records`;
-    $('#coverage-ring').style.setProperty('--coverage',health+'%');
-    $('#ring-value').textContent=d.total?health+'%':'—';
-    $('#coverage-title').textContent=d.expired?`${d.expired} document${d.expired===1?'':'s'} expired`:d.expiring?`${d.expiring} document${d.expiring===1?'':'s'} need renewal soon`:d.total?'No expired documents detected':'Add your first vendor document';
-    $('#coverage-copy').textContent=d.total?`${d.current} current, ${d.expiring} expiring soon, ${d.expired} expired. Documents without an expiry date are not counted as current.`:'Start with company registration, tax, bank and past-project documents that buyers commonly request.';
-    const categories=state.documents.map(x=>x.category||'');
-    const hasRegistration=categories.some(x=>/registration/i.test(x));
-    const hasTax=categories.some(x=>/tax/i.test(x));
-    const hasBank=categories.some(x=>/bank/i.test(x));
-    const hasPastWork=categories.some(x=>/past project/i.test(x))||state.records.length>0;
-    const checks=[['Business profile completed',!!p.name],['Business registration document',hasRegistration],['Tax documentation',hasTax],['Bank reference / capability document',hasBank],['Past-work or transaction history',hasPastWork],['No expired documents',d.expired===0&&d.total>0]];
+    $('#metric-records').textContent=`${d.unknown} without expiry dates · ${state.checklists.length} buyer checklist(s)`;
+    $('#coverage-ring').style.setProperty('--coverage',readiness.score+'%');
+    $('#ring-value').textContent=readiness.score+'%';
+    $('#coverage-title').textContent=readiness.band;
+    $('#coverage-copy').textContent=`Profile ${readiness.profileScore}/20 · core evidence ${readiness.evidenceScore}/45 · document freshness ${readiness.freshnessScore}/20${readiness.checklistScore===null?' · buyer-specific scoring begins when you add a checklist':` · buyer requirements ${readiness.checklistScore}/15`}`;
+    const checks=[
+      ['Supplier profile completed',readiness.missingProfile.length===0],
+      ['Five core evidence categories',readiness.missingEvidence.length===0],
+      ['No expired documents',d.total>0&&d.expired===0],
+      ['Expiry dates recorded',d.total>0&&d.unknown===0],
+      ['Buyer requirements mapped',state.checklists.length>0&&readiness.checklistGaps.length===0],
+    ];
     $('#readiness-checks').innerHTML=checks.map(([label,ok])=>`<div class="check-row"><span class="check-dot ${ok?'done':''}">${ok?'✓':'·'}</span>${label}</div>`).join('');
+    const detail=$('#readiness-details');
+    if(detail)detail.textContent=readiness.actions.slice(0,3).join(' ' )||'Your saved supplier profile and current documents are in good shape. Recheck the buyer’s latest notice before submission.';
     $('#avatar').textContent=(p.name||'PP').split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
-    renderRecords();renderVault();renderChecklists();renderPassport();
+    renderRecords();renderVault();renderChecklists();renderPassport();renderWorkspaceControls();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
   async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? This cannot be undone.'))return;if(r.documentId){await fileDelete(r.documentId).catch(()=>{});state.documents=state.documents.filter(d=>d.id!==r.documentId)}state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
   function renderVault(){
-    const docs=[...state.documents].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+    const allDocs=[...state.documents].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+    const stats={expired:0,warn:0,unknown:0,current:0};
+    allDocs.forEach(doc=>{const key=expiryInfo(doc).key;if(stats[key]!==undefined)stats[key]++});
+    const summary=$('#vault-expiry-summary');
+    if(summary)summary.innerHTML=[
+      ['Current',stats.current,'current'],['Renew within 30 days',stats.warn,'warn'],['Expired',stats.expired,'expired'],['Date not recorded',stats.unknown,'self']
+    ].map(([label,value,key])=>`<div class="metric"><div class="metric-top">${label}</div><strong>${value}</strong><small class="${key==='current'?'good':''}">${key==='expired'?'Action required':key==='warn'?'Renewal window':key==='unknown'?'Check source date':'More than 30 days left'}</small></div>`).join('');
+    const query=($('#vault-search')?.value||'').trim().toLowerCase();
+    const filter=$('#vault-status')?.value||'all';
+    const docs=allDocs.filter(doc=>{
+      const status=expiryInfo(doc).key;
+      const text=[doc.name,doc.category,doc.issuer,doc.note].join(' ').toLowerCase();
+      return (!query||text.includes(query))&&(filter==='all'||(filter==='needs-action'&&(status==='expired'||status==='warn'))||(filter===status));
+    });
     $('#vault-grid').innerHTML=docs.map(d=>{
       const status=expiryInfo(d);const sizeLabel=d.size<1024?'<1':(d.size/1024).toFixed(0);
       const linked=state.records.find(r=>r.documentId===d.id);
-      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Transaction evidence')} · ${sizeLabel} KB</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-delete-doc="${d.id}">Delete</button></div></div></div>`;
+      const canDelete=['owner','admin'].includes(activeRole);
+      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button>${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
     }).join('');
     $('#vault-empty').classList.toggle('hide',docs.length>0);
     $$('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
     $$('[data-delete-doc]').forEach(b=>b.addEventListener('click',()=>removeDoc(b.dataset.deleteDoc)));
   }
   async function downloadDoc(did){const d=state.documents.find(x=>x.id===did);if(!d||!d.storagePath){toast('The private file is not available yet');return}const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(d.storagePath,60);if(error){toast(`Could not create private download link: ${error.message}`);return}const a=document.createElement('a');a.href=data.signedUrl;a.download=d.name;a.rel='noopener';a.click()}
-  async function removeDoc(did){if(!confirm('Delete this document? The related record will remain but lose its attachment.'))return;await fileDelete(did).catch(()=>{});state.documents=state.documents.filter(x=>x.id!==did);state.records.forEach(r=>{if(r.documentId===did)r.documentId=null});save();toast('Saving document deletion…')}
+  async function removeDoc(did){if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can delete stored files.');return}if(!confirm('Delete this document? The related record will remain but lose its attachment.'))return;await fileDelete(did).catch(()=>{});state.documents=state.documents.filter(x=>x.id!==did);state.records.forEach(r=>{if(r.documentId===did)r.documentId=null});save();toast('Saving document deletion…')}
   function requirementStatus(requirement){
     const doc=state.documents.find(d=>d.id===requirement.documentId);
     if(!doc)return {key:'self',label:'Missing'};
@@ -215,12 +246,15 @@ window.startProofPortApp = async (supabase, user) => {
         const status=requirementStatus(r);
         const options=docs.map(d=>`<option value="${d.id}" ${r.documentId===d.id?'selected':''}>${escapeHtml(d.name)} · ${escapeHtml(d.category||'Uncategorised')}</option>`).join('');
         const linkedDoc=docs.find(d=>d.id===r.documentId);
-        return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #eff1f5"><div><b style="font-size:11px">${escapeHtml(r.label)}</b>${linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:''}</div><select class="field" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select><span class="pill ${status.key}">${status.label}</span></div>`;
+        const suggestion=suggestDocumentMatches(r.label,docs,today())[0];
+        const suggestionHtml=!linkedDoc&&suggestion&&suggestion.score>=28?`<small style="display:block;color:#5866a0;font-size:9px;margin-top:5px">Suggested: ${escapeHtml(suggestion.document.name)} · ${suggestion.score}% heuristic match · ${escapeHtml(suggestion.reason)} <button class="btn small" data-suggest-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}" data-document-id="${suggestion.document.id}">Use suggestion</button></small>`:''; 
+        return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #eff1f5"><div><b style="font-size:11px">${escapeHtml(r.label)}</b>${linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml}</div><select class="field" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select><span class="pill ${status.key}">${status.label}</span></div>`;
       }).join('');
       return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${linked}/${c.requirements.length} linked · ${missing} missing</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
+    $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
     $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
     $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
   }
@@ -245,10 +279,19 @@ window.startProofPortApp = async (supabase, user) => {
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
   $('#c-reviewed').value=today();
   function renderPassport(){
-    const p=state.profile,t=totals(),docs=[...state.documents].sort((a,b)=>(a.category||'').localeCompare(b.category||'')),period=state.records.length?[...state.records].map(r=>r.date).sort():[];
-    const first=period[0]?fmtDate(period[0]):'Not recorded',last=period.at(-1)?fmtDate(period.at(-1)):'Not recorded';
-    const expiryRows=docs.length?docs.map(d=>{const status=expiryInfo(d);return `<div class="provenance-row"><span>${escapeHtml(d.name)} <small style="color:#77839a">· ${escapeHtml(d.category||'Transaction evidence')}</small></span><b>${status.label}${d.expiryDate?' · '+fmtDate(d.expiryDate):''}</b></div>`}).join(''):'<p>No vendor documents have been added yet.</p>';
-    $('#passport-preview').innerHTML=`<div class="passport-cover"><div class="eyebrow">ProofPort · Vendor Passport</div><h2>${escapeHtml(p.name||'Your business name')}</h2><p>${escapeHtml(p.sector||'Business sector not set')} · ${escapeHtml(p.location||p.country||'Location not set')}</p><p style="margin-top:8px">${escapeHtml(p.offering||'Goods / services not provided')}</p><p style="margin-top:16px">Profile generated ${fmtDate(today())}</p></div><div class="passport-section"><h3>Supplier identity</h3><div class="provenance-row"><span>Business / trading name</span><b>${escapeHtml(p.name||'Not provided')}</b></div><div class="provenance-row"><span>Registration reference</span><b>${escapeHtml(p.registrationRef||'Not provided')}</b></div><div class="provenance-row"><span>Goods / services supplied</span><b>${escapeHtml(p.offering||'Not provided')}</b></div><div class="provenance-row"><span>Sector</span><b>${escapeHtml(p.sector||'Not provided')}</b></div><div class="provenance-row"><span>Country / location</span><b>${escapeHtml([p.location,p.country].filter(Boolean).join(', ')||'Not provided')}</b></div><div class="provenance-row"><span>Operating since</span><b>${p.start?fmtDate(p.start):'Not provided'}</b></div><div class="provenance-row"><span>Business contact</span><b>${escapeHtml(p.contact||'Not provided')}</b></div></div><div class="passport-section"><h3>Vendor document index</h3>${expiryRows}<p>The index is a convenience summary. It does not certify that a document is genuine, valid, sufficient or accepted by any buyer. Submit the requested original files separately and confirm each buyer's current requirements.</p></div><div class="passport-section"><h3>Optional trading / project history</h3><div class="provenance-row"><span>Activity records held</span><b>${state.records.length}</b></div><div class="provenance-row"><span>Earliest recorded activity</span><b>${first}</b></div><div class="provenance-row"><span>Latest recorded activity</span><b>${last}</b></div><div class="provenance-row"><span>Recorded revenue</span><b>${money(t.inc)}</b></div><div class="provenance-row"><span>Recorded expenses</span><b>${money(t.exp)}</b></div><p>These amounts come only from records entered by the business owner. They are not audited financial statements or bank-confirmed balances.</p></div><div class="notice"><b>Important notice</b><br/>This Vendor Passport is a user-generated profile and document index. It is not a vendor approval, statutory certificate, procurement prequalification, audit opinion, credit report or guarantee of contract award. A recipient must verify original documents with the relevant issuer and follow its own procurement rules.</div><div style="margin-top:16px;font-size:8px;color:#8b95a6">Generated locally by ProofPort · ${fmtDate(today())} · Reporting currency: ${escapeHtml(p.currency||'NGN')}</div>`;
+    const p=state.profile,readiness=calculateReadiness(p,state.documents,state.checklists,today());
+    const docs=[...state.documents].sort((a,b)=>(a.category||'').localeCompare(b.category||''));
+    const docRows=docs.length?docs.map(d=>{
+      const status=expiryInfo(d);
+      return `<div class="provenance-row"><span><b>${escapeHtml(d.name)}</b><small style="display:block;color:#77839a;margin-top:3px">${escapeHtml(d.category||'Other evidence')} · Issuer: ${escapeHtml(d.issuer||'Not recorded')}</small><small style="display:block;color:#77839a;margin-top:3px">Issued: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</small></span><b><span class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</span></b></div>`;
+    }).join(''):'<p>No vendor documents have been added yet.</p>';
+    const checklistRows=state.checklists.length?state.checklists.map(c=>{
+      const total=c.requirements.length;
+      const usable=c.requirements.filter(r=>{const d=state.documents.find(item=>item.id===r.documentId);return d&&['current','warn'].includes(expiryInfo(d).key)}).length;
+      return `<div class="provenance-row"><span>${escapeHtml(c.buyer)}<small style="display:block;color:#77839a;margin-top:3px">${escapeHtml(c.opportunity)} · Checked ${c.reviewedOn?fmtDate(c.reviewedOn):'date not recorded'}</small></span><b>${usable}/${total} usable mappings</b></div>`;
+    }).join(''):'<p>No buyer-specific checklist has been added.</p>';
+    const projectRows=state.records.length?state.records.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(r=>`<div class="provenance-row"><span>${escapeHtml(r.description)}<small style="display:block;color:#77839a;margin-top:3px">${fmtDate(r.date)} · ${escapeHtml(r.party||r.category||'Business activity')}</small></span><b>${r.documentId?'File attached':'Owner-reported'}</b></div>`).join(''):'<p>No project or activity records have been added.</p>';
+    $('#passport-preview').innerHTML=`<div class="passport-cover"><div class="eyebrow">ProofPort · Supplier evidence profile</div><h2>${escapeHtml(p.name||'Your business name')}</h2><p>${escapeHtml(p.sector||'Business sector not set')} · ${escapeHtml([p.location,p.country].filter(Boolean).join(', ')||'Location not set')}</p><p style="margin-top:8px">${escapeHtml(p.offering||'Goods / services not provided')}</p><p style="margin-top:16px">Vendor Passport · Generated ${fmtDate(today())}</p></div><div class="passport-stats"><div class="passport-stat"><span>Readiness score</span><b>${readiness.score}/100</b></div><div class="passport-stat"><span>Documents indexed</span><b>${docs.length}</b></div><div class="passport-stat"><span>Renewal warnings</span><b>${readiness.expiring.length}</b></div><div class="passport-stat"><span>Expired documents</span><b>${readiness.expired.length}</b></div></div><div class="passport-section"><h3>1. Supplier identity and business details</h3><div class="provenance-row"><span>Business / trading name</span><b>${escapeHtml(p.name||'Not provided')}</b></div><div class="provenance-row"><span>Registration reference</span><b>${escapeHtml(p.registrationRef||'Not provided')}</b></div><div class="provenance-row"><span>Goods / services supplied</span><b>${escapeHtml(p.offering||'Not provided')}</b></div><div class="provenance-row"><span>Sector</span><b>${escapeHtml(p.sector||'Not provided')}</b></div><div class="provenance-row"><span>Country / location</span><b>${escapeHtml([p.location,p.country].filter(Boolean).join(', ')||'Not provided')}</b></div><div class="provenance-row"><span>Operating since</span><b>${p.start?fmtDate(p.start):'Not provided'}</b></div><div class="provenance-row"><span>Business contact</span><b>${escapeHtml(p.contact||'Not provided')}</b></div></div><div class="passport-section"><h3>2. Supplier readiness overview</h3><p><b>${readiness.band}</b> · ${readiness.score}/100. Profile details ${readiness.profileScore}/20; core evidence ${readiness.evidenceScore}/45; document freshness ${readiness.freshnessScore}/20${readiness.checklistScore===null?'':`; buyer checklist mapping ${readiness.checklistScore}/15`}.</p><p>Open gaps: ${escapeHtml([...readiness.missingProfile,...readiness.missingEvidence].join('; ')||'No profile or core evidence gaps detected')}. ${readiness.checklistGaps.length} buyer checklist item(s) need review.</p></div><div class="passport-section"><h3>3. Vendor document register</h3>${docRows}<p>The index describes files supplied by the business owner. It does not certify that a document is authentic, legally valid, sufficient or accepted by any buyer. Original source files must be submitted separately when requested.</p></div><div class="passport-section"><h3>4. Buyer-specific procurement preparation</h3>${checklistRows}<p>Each checklist is based on the source or notice entered by the supplier. Re-check the buyer's current instructions before relying on it.</p></div><div class="passport-section"><h3>5. Selected project / activity references</h3>${projectRows}<p>Project and activity details are owner-supplied descriptions. ProofPort does not confirm delivery, contract value, payment, or client endorsement.</p></div><div class="notice"><b>Important declaration</b><br/>This Vendor Passport is a supplier-generated summary for organising onboarding information. It is not an official vendor approval, statutory certificate, procurement prequalification, independent audit, document authenticity check or guarantee of contract award. Recipients should validate original files with the issuer and apply their own procurement rules.</div><div style="margin-top:16px;font-size:8px;color:#8b95a6">Generated by ProofPort · ${fmtDate(today())} · Supplier-owned workspace · Currency: ${escapeHtml(p.currency||'NGN')}</div>`;
   }
   function fillProfile(){const p=state.profile;$('#p-name').value=p.name||'';$('#p-registration').value=p.registrationRef||'';$('#p-offering').value=p.offering||'';$('#p-sector').value=p.sector||'Retail & trade';$('#p-country').value=p.country||'Nigeria';$('#p-currency').value=p.currency||'NGN';$('#p-start').value=p.start||'';$('#p-contact').value=p.contact||'';$('#p-location').value=p.location||'';openModal('profile-modal')}
   function fillRecord(){ $('#record-form').reset();$('#r-date').value=today();$('#record-modal-title').textContent='Add business record';openModal('record-modal')}
@@ -269,6 +312,7 @@ window.startProofPortApp = async (supabase, user) => {
   $('#profile-form').addEventListener('submit',e=>{e.preventDefault();state.profile={name:$('#p-name').value.trim(),registrationRef:$('#p-registration').value.trim(),offering:$('#p-offering').value.trim(),sector:$('#p-sector').value,country:$('#p-country').value.trim(),currency:$('#p-currency').value,start:$('#p-start').value,contact:$('#p-contact').value.trim(),location:$('#p-location').value.trim()};save();closeModal('profile-modal');toast('Saving supplier profile…')});
   $('#add-record-main').onclick=fillRecord;$('#add-record-page').onclick=fillRecord;$('#vault-upload').onclick=()=>{fillDocument()};$('#passport-edit').onclick=fillProfile;$('#settings-edit').onclick=fillProfile;
   $('#record-search').addEventListener('input',renderRecords);$('#record-filter').addEventListener('change',renderRecords);
+  $('#vault-search')?.addEventListener('input',renderVault);$('#vault-status')?.addEventListener('change',renderVault);
   $('#print-passport').onclick=()=>{renderPassport();window.print()};
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   function isValidDateISO(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
@@ -344,6 +388,63 @@ window.startProofPortApp = async (supabase, user) => {
       state.records.push(...finalRecords);save();
       toast(`${finalRecords.length} imported · ${suspectedDuplicates.length+(invalid)} skipped or flagged. Review imported rows.`);
     }catch(err){alert('CSV import failed: '+err.message)}finally{e.target.value=''}
+  });
+
+  function renderWorkspaceControls(){
+    const select=$('#workspace-select');
+    if(select){
+      select.innerHTML=availableWorkspaces.map(item=>`<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${escapeHtml(item.role)}</option>`).join('');
+      select.value=workspaceId;
+    }
+    const notice=$('#workspace-role-notice');
+    if(notice)notice.hidden=activeRole!=='viewer';
+    const createButton=$('#workspace-create');
+    if(createButton)createButton.disabled=activeRole==='viewer';
+  }
+  function renderBilling(){
+    const plan=(activePlan.plan_key||'free').toLowerCase();
+    const status=(activePlan.status||'free').replaceAll('_',' ');
+    const names={free:'Founding pilot',supplier:'Supplier',team:'Business team',consultant:'Consultant'};
+    const current=$('#billing-current-plan');
+    if(current)current.textContent=names[plan]||'Founding pilot';
+    const stateLabel=$('#billing-status');
+    if(stateLabel)stateLabel.textContent=status==='free'?'No paid subscription':status.charAt(0).toUpperCase()+status.slice(1);
+    const period=$('#billing-period-end');
+    if(period)period.textContent=activePlan.current_period_end?fmtDate(activePlan.current_period_end.slice(0,10)):'Not scheduled';
+  }
+  $('#workspace-select')?.addEventListener('change',event=>{
+    if(!availableWorkspaces.some(item=>item.id===event.target.value))return;
+    localStorage.setItem(`proofport-active-workspace:${user.id}`,event.target.value);
+    window.location.reload();
+  });
+  $('#workspace-create')?.addEventListener('click',async()=>{
+    if(activeRole==='viewer'){toast('A read-only member cannot create a business workspace.');return}
+    const name=prompt('Enter the supplier business name (2–100 characters):');
+    if(name===null)return;
+    if(name.trim().length<2||name.trim().length>100){toast('Business name must be between 2 and 100 characters.');return}
+    const button=$('#workspace-create');button.disabled=true;
+    try{
+      const {data,error}=await supabase.rpc('proofport_create_workspace',{p_name:name.trim()});
+      if(error)throw error;
+      if(!data)throw new Error('The database did not return a new workspace ID.');
+      localStorage.setItem(`proofport-active-workspace:${user.id}`,data);
+      window.location.reload();
+    }catch(error){toast(`Could not create business: ${error.message}`);button.disabled=false}
+  });
+  $('#assistant-form')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const question=$('#assistant-question').value.trim();
+    if(question.length<3){toast('Ask a question about your supplier readiness.');return}
+    const submit=$('#assistant-submit'),output=$('#assistant-output'),mode=$('#assistant-mode');
+    submit.disabled=true;output.textContent='Reviewing this supplier workspace…';mode.textContent='Checking assistant availability';
+    try{
+      const {data,error}=await supabase.functions.invoke('procurement-assistant',{body:{workspaceId,question}});
+      if(error||!data?.answer)throw error||new Error(data?.error||'Assistant response unavailable');
+      output.textContent=data.answer;mode.textContent='AI assistant · workspace metadata only';
+    }catch(error){
+      output.textContent=buildAssistantResponse(question,state.profile,state.documents,state.checklists,today());
+      mode.textContent='Built-in guidance mode · AI provider setup required';
+    }finally{submit.disabled=false}
   });
   render();
   setSyncStatus('Connected');
