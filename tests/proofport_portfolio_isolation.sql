@@ -7,6 +7,16 @@ values
   ('77777777-7777-4777-8777-777777777777','authenticated','authenticated','pp-multi-a@example.invalid',now(),'{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"ProofPort Multi A"}'::jsonb,now(),now()),
   ('88888888-8888-4888-8888-888888888888','authenticated','authenticated','pp-multi-b@example.invalid',now(),'{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"ProofPort Multi B"}'::jsonb,now(),now());
 
+-- The Auth signup trigger must provision a default free plan for the starter workspaces.
+do $
+begin
+  if (select count(*) from public.proofport_subscriptions s
+      join public.workspace_members wm on wm.workspace_id=s.workspace_id
+      where wm.user_id='77777777-7777-4777-8777-777777777777') <> 1 then
+    raise exception 'new Auth user should receive a default ProofPort subscription row';
+  end if;
+end $;
+
 -- One consultant account owns two distinct supplier workspaces.
 insert into public.workspaces(id,name,owner_id)
 values ('77777777-7777-4777-8777-777777777771','Consultant client two','77777777-7777-4777-8777-777777777777');
