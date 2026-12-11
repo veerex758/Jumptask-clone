@@ -1,6 +1,6 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
-import { hashDocumentBlob } from './src/document-hash.js';
+import { findDuplicateDocument } from './src/document-hash.js';
 import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
 
@@ -34,24 +34,14 @@ window.startProofPortApp = async (supabase, user) => {
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
   async function inspectDuplicateDocument(file,excludeDocumentId=null){
-    const hash=await hashDocumentBlob(file);
-    for(const doc of state.documents){
-      if(doc.id===excludeDocumentId||Number(doc.size)!==Number(file.size))continue;
-      let existingHash=documentHashCache.get(doc.id);
-      if(!existingHash){
-        let existingFile=await fileGet(doc.id);
-        if(!existingFile&&doc.storagePath){
-          const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
-          if(error||!data)throw new Error(`Could not inspect existing document "${doc.name}": ${error?.message||'private file unavailable'}`);
-          existingFile=data;
-        }
-        if(!existingFile)throw new Error(`Could not inspect existing document "${doc.name}". Retry after refreshing the workspace.`);
-        existingHash=await hashDocumentBlob(existingFile);
-        documentHashCache.set(doc.id,existingHash);
-      }
-      if(existingHash===hash)return {hash,duplicate:doc};
-    }
-    return {hash,duplicate:null};
+    return findDuplicateDocument(file,state.documents,async doc=>{
+      const transient=await fileGet(doc.id);
+      if(transient)return transient;
+      if(!doc.storagePath)return null;
+      const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
+      if(error||!data)throw new Error(`Could not inspect existing document "${doc.name}": ${error?.message||'private file unavailable'}`);
+      return data;
+    },documentHashCache,globalThis.crypto,excludeDocumentId);
   }
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
