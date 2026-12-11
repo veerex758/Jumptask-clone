@@ -35,6 +35,7 @@ window.startProofPortApp = async (supabase, user) => {
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
   async function inspectDuplicateDocument(file,excludeDocumentId=null){
+    for(const doc of state.documents){if(doc.contentSha256)documentHashCache.set(doc.id,doc.contentSha256)}
     return findDuplicateDocument(file,state.documents,async doc=>{
       const transient=await fileGet(doc.id);
       if(transient)return transient;
@@ -42,7 +43,12 @@ window.startProofPortApp = async (supabase, user) => {
       const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
       if(error||!data)throw new Error(`Could not inspect existing document "${doc.name}": ${error?.message||'private file unavailable'}`);
       return data;
-    },documentHashCache,globalThis.crypto,excludeDocumentId);
+    },documentHashCache,globalThis.crypto,excludeDocumentId,async(doc,hash)=>{
+      if(doc.contentSha256===hash)return;
+      const {error}=await supabase.from('documents').update({content_sha256:hash}).eq('workspace_id',workspaceId).eq('id',doc.id);
+      if(error&&error.code!=='23505')throw new Error(`Could not persist the existing evidence fingerprint: ${error.message}`);
+      if(!error)doc.contentSha256=hash;
+    });
   }
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
@@ -81,7 +87,7 @@ window.startProofPortApp = async (supabase, user) => {
       checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
     ]);
     const p=profileRows[0]||{};
-    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
+    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,contentSha256:d.content_sha256||null,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
     const mappedByRequirement=new Map(mappingRows.map(m=>[m.requirement_id,m.document_id]));
     const reviewsByRequirement=new Map(reviewRows.map(r=>[r.requirement_id,r]));
     const reviewEventsByRequirement=new Map();
@@ -155,11 +161,11 @@ window.startProofPortApp = async (supabase, user) => {
           newlyUploaded.push({doc,path});
           doc.storagePath=path;doc.type=mime;doc.size=file.size;
         }
-        documentRows.push({id:doc.id,workspace_id:workspaceId,name:doc.name,size_bytes:Number(doc.size||0),mime_type:doc.type||'application/pdf',category:doc.category||'Other',issuer:doc.issuer||'',issue_date:doc.issueDate||null,expiry_date:doc.expiryDate||null,note:doc.note||'',storage_path:path,created_at:doc.createdAt||now,updated_at:now});
+        documentRows.push({id:doc.id,workspace_id:workspaceId,name:doc.name,size_bytes:Number(doc.size||0),mime_type:doc.type||'application/pdf',category:doc.category||'Other',issuer:doc.issuer||'',issue_date:doc.issueDate||null,expiry_date:doc.expiryDate||null,note:doc.note||'',storage_path:path,content_sha256:doc.contentSha256||documentHashCache.get(doc.id)||null,created_at:doc.createdAt||now,updated_at:now});
       }
       if(documentRows.length){
         const {error}=await supabase.from('documents').upsert(documentRows,{onConflict:'id'});
-        if(error)throw new Error(`Document metadata: ${error.message}`);
+        if(error){if(error.code==='23505'&&String(error.message||'').includes('content_sha256'))throw new Error('Another workspace member uploaded this exact file at the same time. Refresh the evidence vault and use the existing document.');throw new Error(`Document metadata: ${error.message}`)}
       }
     }catch(error){
       if(newlyUploaded.length){
@@ -310,13 +316,13 @@ window.startProofPortApp = async (supabase, user) => {
     if(uploadError)throw new Error(`Private version upload failed: ${uploadError.message}`);
     const previous={storagePath:doc.storagePath,size:doc.size,type:doc.type};
     const {error:updateError}=await supabase.from('documents').update({
-      storage_path:path,size_bytes:file.size,mime_type:file.type,updated_at:new Date().toISOString()
+      storage_path:path,size_bytes:file.size,mime_type:file.type,content_sha256:inspection.hash,updated_at:new Date().toISOString()
     }).eq('workspace_id',workspaceId).eq('id',documentId);
     if(updateError){
       await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});
       throw new Error(`Document version could not be recorded: ${updateError.message}`);
     }
-    doc.storagePath=path;doc.size=file.size;doc.type=file.type;
+    doc.storagePath=path;doc.size=file.size;doc.type=file.type;doc.contentSha256=inspection.hash;
     documentHashCache.set(documentId,inspection.hash);
     try{
       await refreshDocumentVersions();
@@ -784,7 +790,7 @@ window.startProofPortApp = async (supabase, user) => {
       if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
       docId=id();
       try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
-      state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,createdAt:new Date().toISOString()})
+      state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,contentSha256:inspection.hash,createdAt:new Date().toISOString()})
     }
     state.records.push({id:id(),type:$('#r-type').value,date:$('#r-date').value,amount,category:$('#r-category').value,party:$('#r-party').value.trim(),description:$('#r-description').value.trim(),reference:$('#r-reference').value.trim(),note:$('#r-note').value.trim(),documentId:docId,createdAt:new Date().toISOString()});
     save();closeModal('record-modal');toast('Saving business record…')
@@ -802,7 +808,7 @@ window.startProofPortApp = async (supabase, user) => {
     if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
     const docId=id();
     try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
-    state.documents.push({id:docId,name:$('#d-name').value.trim().slice(0,180),size:file.size,type:file.type,createdAt:new Date().toISOString(),category:$('#d-category').value,issuer:$('#d-issuer').value.trim().slice(0,160),issueDate,expiryDate,note:$('#d-note').value.trim().slice(0,1000)});
+    state.documents.push({id:docId,name:$('#d-name').value.trim().slice(0,180),size:file.size,type:file.type,contentSha256:inspection.hash,createdAt:new Date().toISOString(),category:$('#d-category').value,issuer:$('#d-issuer').value.trim().slice(0,160),issueDate,expiryDate,note:$('#d-note').value.trim().slice(0,1000)});
     save();closeModal('document-modal');toast('Saving document to private workspace…');
   });
   $('#profile-form').addEventListener('submit',async e=>{
