@@ -333,8 +333,16 @@ try:
         recovery_page.goto(BASE_URL,wait_until="networkidle",timeout=30000)
         recovery_page.locator("#marketing-sign-in").click()
         recovery_page.locator("#auth-email").fill("onboarding@example.invalid")
-        with recovery_page.expect_response(lambda response: "/auth/v1/recover" in response.url and response.request.method=="POST" and response.status==200,timeout=15000):
-            recovery_page.locator("#auth-forgot-password").click()
+        try:
+            with recovery_page.expect_response(lambda response: "/auth/v1/recover" in response.url and response.request.method=="POST",timeout=15000) as reset_response:
+                recovery_page.locator("#auth-forgot-password").click()
+            assert reset_response.value.status==200, f"Mock recovery endpoint returned {reset_response.value.status}"
+        except Exception:
+            print("PASSWORD RESET DEBUG: message=",recovery_page.locator("#auth-message").inner_text())
+            print("PASSWORD RESET DEBUG: link_visible=",recovery_page.locator("#auth-forgot-password").is_visible())
+            print("PASSWORD RESET DEBUG: requests=",requests_seen[-20:])
+            print("PASSWORD RESET DEBUG: page_errors=",recovery_page.locator("body").inner_text()[:1800])
+            raise
         assert "If an account exists" in recovery_page.locator("#auth-message").inner_text()
         assert recovery_page.locator("#auth-recovery-form").is_hidden()
         recovery_page.locator("#auth-mode").select_option("signup")
