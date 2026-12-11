@@ -847,6 +847,7 @@ window.startProofPortApp = async (supabase, user) => {
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   function isValidDateISO(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
   async function exportBackup(){
+    if(state.documents.length>1000||state.records.length>20000||state.checklists.length>500)throw new Error('This workspace exceeds the backup limits of 1,000 documents, 20,000 activity records or 500 buyer checklists.');
     if(state.documents.some(document=>!document.storagePath))throw new Error('Every document must finish syncing before a full backup can be created.');
     const archiveFiles=[];
     const documentManifest=[];
@@ -872,7 +873,9 @@ window.startProofPortApp = async (supabase, user) => {
       checklists:state.checklists,
       note:'This portable backup contains the current original file for each document. Older document versions remain in the source workspace version history and are not included in this portable archive.'
     };
-    archiveFiles.unshift({name:'backup.json',data:JSON.stringify(payload,null,2)});
+    const manifestBytes=new TextEncoder().encode(JSON.stringify(payload,null,2));
+    if(totalBytes+manifestBytes.byteLength>50*1024*1024)throw new Error('Original files plus backup metadata exceed the 50 MB ZIP limit. Remove files or export a smaller workspace.');
+    archiveFiles.unshift({name:'backup.json',data:manifestBytes});
     download(`proofport-full-backup-${today()}.zip`,createZipStore(archiveFiles));
     toast(`Full backup downloaded · ${documentManifest.length} original file(s) included.`);
   }
@@ -883,7 +886,7 @@ window.startProofPortApp = async (supabase, user) => {
       payload=JSON.parse(await file.text());
       if(payload.format!=='proofport-metadata-export-v1')throw new Error('Unsupported JSON backup format.');
     }else{
-      const entries=await readZipStore(file,{maxBytes:50*1024*1024,maxEntries:64});
+      const entries=await readZipStore(file,{maxBytes:50*1024*1024,maxEntries:1001});
       files=new Map(entries.map(entry=>[entry.name,entry.data]));
       const metadata=files.get('backup.json');
       if(!metadata)throw new Error('The ZIP does not contain backup.json.');
@@ -944,7 +947,7 @@ window.startProofPortApp = async (supabase, user) => {
         `Original files to restore: ${restoredDocuments.length}`,
         `Activity records to add: ${restoredRecords.length}`,
         `Buyer checklists to add: ${restoredChecklists.length}`,
-        legacy?'This is an older metadata-only backup; original document files are not present.':'Current original document files will be uploaded to this workspace’s private bucket.',
+        legacy?'This is an older metadata-only export. It restores the profile, activity records and checklists only; document metadata and original files cannot be recreated from this format.':'Current original document files will be uploaded to this workspace’s private bucket.',
         'Restore merges the backup into the active workspace and replaces its business profile. Existing records are not deleted. Document IDs are regenerated to avoid collisions.'
       ].join('\n');
       if(!confirm(confirmation+'\n\nContinue restoring into this workspace?')){
