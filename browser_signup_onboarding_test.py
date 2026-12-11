@@ -22,6 +22,12 @@ USER_ID="12121212-1212-4121-8121-121212121212"
 WORKSPACE_ID="34343434-3434-4434-8434-343434343434"
 created_profiles=[]
 requests_seen=[]
+membership_actions=[]
+team_members=[{
+  "user_id":USER_ID,"role":"owner","created_at":"2026-12-11T12:00:00Z",
+  "email":"onboarding@example.invalid","display_name":"Onboarding Supplier","is_owner":True
+}]
+TEAM_MEMBER_ID="53535353-5353-4353-8353-535353535353"
 
 def wait_for_server(process,timeout=30):
     deadline=time.monotonic()+timeout
@@ -63,6 +69,29 @@ def supabase_route(route):
           "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
           "user_metadata":{"full_name":"Onboarding Supplier"},"identities":[]
         }))
+        return
+    if path.startswith("/functions/v1/proofport-manage-members") and method=="POST":
+        body=json.loads(request.post_data or "{}")
+        membership_actions.append(body)
+        action=body.get("action")
+        if action=="list":
+            route.fulfill(status=200,content_type="application/json",body=json.dumps({"members":team_members}))
+            return
+        if action=="invite":
+            member={"user_id":TEAM_MEMBER_ID,"role":body.get("role","member"),"created_at":"2026-12-11T12:30:00Z","email":body.get("email"),"display_name":"Workspace Collaborator","is_owner":False}
+            team_members.append(member)
+            route.fulfill(status=201,content_type="application/json",body=json.dumps({"success":True,"invitation_sent":False,"member":member,"message":"Existing account added to this workspace."}))
+            return
+        if action=="update_role":
+            for member in team_members:
+                if member["user_id"]==body.get("userId"): member["role"]=body.get("role")
+            route.fulfill(status=200,content_type="application/json",body=json.dumps({"success":True,"user_id":body.get("userId"),"role":body.get("role")}))
+            return
+        if action=="remove":
+            team_members[:]=[member for member in team_members if member["user_id"]!=body.get("userId")]
+            route.fulfill(status=200,content_type="application/json",body=json.dumps({"success":True,"removed_user_id":body.get("userId")}))
+            return
+        route.fulfill(status=400,content_type="application/json",body=json.dumps({"error":"Unsupported action"}))
         return
     if path.startswith("/storage/v1/object/") and method=="GET":
         route.fulfill(status=200,content_type="application/pdf",body=DOCUMENT_BYTES,headers={"Cache-Control":"private, max-age=60"})
@@ -146,6 +175,7 @@ try:
         assert "Onboarding Supplier workspace" in page.locator("#workspace-select").inner_text()
         assert page.locator("#billing-current-plan").inner_text()=="Founding pilot"
         page.locator(".nav button[data-page='settings']").click()
+        page.get_by_text("onboarding@example.invalid").wait_for(state="visible",timeout=15000)
         page.locator("#settings-edit").click()
         page.locator("#p-name").fill("Northstar Office Supplies Ltd")
         page.locator("#p-registration").fill("RC-ONBOARD-2026")
@@ -160,6 +190,19 @@ try:
         assert saved["business_name"]=="Northstar Office Supplies Ltd"
         assert saved["registration_ref"]=="RC-ONBOARD-2026"
         assert saved["offering"]=="Office stationery and procurement supplies"
+
+        # Verify owner-controlled workspace invitations, role changes and removal.
+        page.locator("#team-invite-email").fill("collaborator@example.invalid")
+        page.locator("#team-invite-role").select_option("member")
+        page.locator("#team-invite-submit").click()
+        page.get_by_text("collaborator@example.invalid").wait_for(state="visible",timeout=15000)
+        assert any(item.get("action")=="invite" for item in membership_actions)
+        page.locator(f'[data-member-role="{TEAM_MEMBER_ID}"]').select_option("viewer")
+        page.wait_for_function("document.querySelector('[data-member-role=\\\"53535353-5353-4353-8353-535353535353\\\"]')?.value === 'viewer'",timeout=15000)
+        page.locator(f'[data-remove-member="{TEAM_MEMBER_ID}"]').click()
+        page.wait_for_function("!document.querySelector('[data-member-role=\\\"53535353-5353-4353-8353-535353535353\\\"]')",timeout=15000)
+        assert any(item.get("action")=="update_role" for item in membership_actions)
+        assert any(item.get("action")=="remove" for item in membership_actions)
 
         # Exercise the new buyer-specific ZIP export using one private source file
         # mapped to two requirements. The export must include the file only once.
@@ -196,6 +239,7 @@ try:
 
         assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
         assert any(path.startswith("/auth/v1/signup") for _,path in requests_seen)
+        assert any(path.startswith("/functions/v1/proofport-manage-members") for _,path in requests_seen)
         assert any(method=="GET" and path.startswith("/rest/v1/workspace_members") for method,path in requests_seen)
         assert not errors,errors
         print("PASS signup-to-first-business browser flow and buyer submission ZIP export: private download, original-byte preservation, requirement index and document deduplication")
