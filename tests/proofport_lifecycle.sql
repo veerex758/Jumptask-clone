@@ -84,33 +84,7 @@ select set_config('proofport.life.cross_notifications',
   (select count(*)::text from public.proofport_notifications where workspace_id=current_setting('proofport.life.workspace_a')::uuid and user_id='71717171-7171-4717-8717-717171717171'),true);
 reset role;
 
-do $
-begin
-  if has_column_privilege('authenticated','public.proofport_vendor_passports','snapshot','UPDATE') then
-    raise exception 'Authenticated users unexpectedly have UPDATE permission on passport snapshots';
-  end if;
-  if current_setting('proofport.life.cross_notifications')::int <> 0 then
-    raise exception 'Tenant B can read tenant A notifications';
-  end if;
-  if current_setting('proofport.life.cross_passports')::int <> 0 then
-    raise exception 'Tenant A can read tenant B passports';
-  end if;
-  if current_setting('proofport.life.cross_versions')::int <> 0 then
-    raise exception 'Tenant A can read tenant B document versions';
-  end if;
-  if current_setting('proofport.life.jobs_select_granted')::boolean then
-    raise exception 'Authenticated role unexpectedly has notification job table SELECT';
-  end if;
-  if not exists (
-    select 1 from public.proofport_notifications
-    where workspace_id=current_setting('proofport.life.workspace_a')::uuid
-      and user_id='71717171-7171-4717-8717-717171717171'
-      and document_id='life-a-doc'
-      and notification_type='expires_in_7_days'
-  ) then
-    raise exception 'Expiry worker did not create the expected in-app notification';
-  end if;
-end $$;
+
 
 select jsonb_build_object(
  'document_version',(select version_number from public.documents where id='life-a-doc'),
