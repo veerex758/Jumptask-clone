@@ -111,26 +111,60 @@ export function calculateReadiness(profile = {}, documents = [], checklists = []
     : 0;
 
   const checklistRows = checklists.flatMap((checklist) => checklist.requirements || []);
+  const mandatoryChecklistRows = checklistRows.filter((requirement) => requirement.isMandatory !== false);
+  const optionalChecklistRows = checklistRows.filter((requirement) => requirement.isMandatory === false);
   let checklistScore = 0;
   const checklistGaps = [];
+  const optionalChecklistGaps = [];
   if (checklists.length) {
-    const weighted = checklistRows.map((requirement) => {
+    const weighted = mandatoryChecklistRows.map((requirement) => {
+      if (requirement.manualOverrideStatus === 'Matched') return 1;
+      if (requirement.manualOverrideStatus === 'Expiring soon') return 0.7;
+      if (requirement.manualOverrideStatus === 'Needs manual review') return 0.4;
+      if (requirement.manualOverrideStatus === 'Insufficient information') return 0.2;
+      if (requirement.manualOverrideStatus === 'Expired' || requirement.manualOverrideStatus === 'Missing') return 0;
+
       const doc = documents.find((item) => item.id === requirement.documentId);
-      const status = doc ? getExpiryInfo(doc, todayISO).key : 'missing';
-      if (status === 'current') return 1;
-      if (status === 'warn') return 0.7;
-      if (status === 'unknown') return 0.4;
+      if (!doc) return 0;
+      const status = getExpiryInfo(doc, todayISO).key;
+      // A linked, in-date file is only a candidate until a person reviews its
+      // contents and buyer conditions. It must not score as Matched.
+      if (status === 'current') return 0.4;
+      if (status === 'warn') return 0.25;
+      if (status === 'unknown') return 0.2;
       return 0;
     });
-    checklistScore = checklistRows.length
-      ? Math.round((weighted.reduce((sum, value) => sum + value, 0) / checklistRows.length) * 15)
+    checklistScore = mandatoryChecklistRows.length
+      ? Math.round((weighted.reduce((sum, value) => sum + value, 0) / mandatoryChecklistRows.length) * 15)
       : 0;
+
     checklists.forEach((checklist) => {
       (checklist.requirements || []).forEach((requirement) => {
         const doc = documents.find((item) => item.id === requirement.documentId);
-        const status = doc ? getExpiryInfo(doc, todayISO) : { key: 'missing' };
-        if (!doc || status.key === 'expired' || status.key === 'unknown') {
-          checklistGaps.push({ buyer: checklist.buyer, opportunity: checklist.opportunity, requirement: requirement.label, status: status.key });
+        const expiry = doc ? getExpiryInfo(doc, todayISO).key : 'missing';
+        const automaticStatus = expiry === 'missing' ? 'Missing'
+          : expiry === 'expired' ? 'Expired'
+          : expiry === 'warn' ? 'Expiring soon'
+          : expiry === 'unknown' ? 'Insufficient information'
+          : 'Needs manual review';
+        const status = requirement.manualOverrideStatus || automaticStatus;
+        const gap = {
+          buyer: checklist.buyer,
+          opportunity: checklist.opportunity,
+          requirement: requirement.label,
+          status,
+          mandatory: requirement.isMandatory !== false,
+          reason: requirement.manualOverrideReason || (
+            status === 'Missing' ? 'No document is linked.' :
+            status === 'Expired' ? 'The linked document has expired.' :
+            status === 'Expiring soon' ? 'The linked document is within the expiry warning window.' :
+            status === 'Insufficient information' ? 'The expiry date or required details are missing.' :
+            'A person must review the document contents and buyer-specific conditions.'
+          ),
+        };
+        if (status !== 'Matched') {
+          if (requirement.isMandatory === false) optionalChecklistGaps.push(gap);
+          else checklistGaps.push(gap);
         }
       });
     });
@@ -166,6 +200,9 @@ export function calculateReadiness(profile = {}, documents = [], checklists = []
     expiring,
     unknownExpiry,
     checklistGaps,
+    optionalChecklistGaps,
+    mandatoryChecklistCount: mandatoryChecklistRows.length,
+    optionalChecklistCount: optionalChecklistRows.length,
     actions,
     components: {
       profile: { score: profileScore, possible: 20 },
