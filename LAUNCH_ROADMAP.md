@@ -4,11 +4,11 @@
 
 A vendor-owned supplier document wallet for Nigerian SMEs and contractors that repeatedly prepare onboarding and procurement documentation.
 
-## Existing prototype baseline (0.3.1)
+## Current cloud application baseline (0.8 feature branch)
 
-The recovered prototype includes a supplier profile, local document vault, issue/expiry tracking, printable Vendor Passport, buyer-specific checklists, requirement-to-document mapping, readiness reports, CSV import/export, JSON backup/restore and a responsive PWA shell.
+ProofPort is now an authenticated Vite application using Supabase Auth, workspace membership and PostgreSQL Row Level Security. The implemented foundations include multi-business workspaces, supplier profiles, private document storage, version history, expiration tracking, in-app renewal notifications, Vendor Passport snapshots, buyer checklists, evidence-to-requirement matching, readiness scoring, printed reports, submission-pack ZIP export, CSV portability, full workspace ZIP backup and owner/admin restore, AI assistance over authorised workspace metadata, and a Paystack checkout/webhook foundation that remains fail-closed while plans are inactive.
 
-This is a local-browser prototype. It has no authentication, cloud sync, encrypted document storage, tenant isolation or multi-device recovery. It must only be demonstrated with synthetic or redacted data.
+The working code and Supabase project are separate from Commerce and Aivanta product logic. Preview is the only authorised app deployment target. The current feature branch has passing GitHub Actions checks; Vercel's latest Preview build is blocked by its build-rate limit. This is not production-ready: SMTP delivery, malware scanning, external notifications, an independent security review, operational recovery drills, approved pricing and live payment acceptance remain open.
 
 ## Milestones
 
@@ -26,22 +26,14 @@ This is a local-browser prototype. It has no authentication, cloud sync, encrypt
 - Do not infer institutional endorsement from user-generated checklists or passports.
 
 ### Phase 3 — Production security and reliability
-- Implement authentication and strict tenant/workspace isolation.
-- Store files in private object storage with server-side authorization.
-- Encrypt documents in transit and at rest; review key management and access paths.
-- Add deletion, retention, export and account recovery procedures.
-- Add audit events for sensitive document actions.
-- Validate upload type, size and content; scan files before making them available.
-- Add backup/restore drills and real browser-origin persistence tests.
-- Independently review the security model before real sensitive documents are accepted.
+
+Implemented foundations: Supabase Auth/session handling, workspace roles, RLS tenant isolation tests, private document storage and signed access, version history, audit events for requirement reviews, bounded upload MIME/size checks, CSV portability and full ZIP workspace backup/restore.
+
+Still required before accepting sensitive customer documents: configure and test email confirmation/password-reset/invitation SMTP; define and test retention and account deletion; add malware scanning/content disarm; complete an independent security and privacy review; run real backup-restore and incident-recovery drills; verify monitoring and alerting; and complete real-device browser acceptance. Supabase leaked-password protection is currently unavailable on the connected plan.
 
 ### Phase 4 — Customer-ready workflow
-- Guided supplier onboarding.
-- Reusable document categories and checklist templates with source and last-checked dates.
-- Clear distinction between user-uploaded, expired, missing and independently verified states.
-- User-reviewed submission pack export with a contents sheet.
-- Consent-based expiry reminders only after delivery and opt-out behavior are tested.
-- Support and incident-response process.
+
+The guided onboarding, business profile, buyer checklists, requirement mapping, supplier-prepared Passport, print reports, submission-pack export and in-app expiration notifications are implemented. Remaining work: verify real Auth email delivery; build and test opt-in external email notifications and preferences; publish reviewed privacy/terms/support information; and establish a staffed support and incident-response process. Do not describe user-supplied files as independently verified.
 
 ### Phase 5 — Controlled launch
 - Start with a small cohort and explicit pilot terms.
@@ -51,18 +43,20 @@ This is a local-browser prototype. It has no authentication, cloud sync, encrypt
 
 ## Release gates
 
-A public launch involving real business documents is blocked until all are true:
+A public launch involving real business documents remains blocked. Current evidence and gaps:
 
-- [ ] Authentication and authorization are implemented and tested.
-- [ ] Tenant isolation is tested against cross-account access.
-- [ ] Document storage is private, encrypted and access-controlled.
-- [ ] Upload validation and malware-scanning strategy are in place.
-- [ ] Deletion, retention, export and recovery behavior are documented and tested.
-- [ ] Privacy notice and user-facing data handling explanations are published.
-- [ ] Real-origin end-to-end tests pass on desktop and mobile.
-- [ ] Backup restoration is demonstrated.
-- [ ] Monitoring and support/incident response are operational.
-- [ ] Pilot feedback confirms the workflow solves a recurring supplier problem.
+| Gate | Status | Evidence / remaining work |
+|---|---|---|
+| Authentication and authorization | **PARTIAL** | Supabase Auth sessions and server/database permissions exist; real confirmation, reset and invitation email delivery needs SMTP setup and acceptance. |
+| Tenant isolation | **IMPLEMENTED AND TESTED** | SQL tests cover tenant/workspace isolation, consultant membership and role restrictions. Re-run against a dedicated test tenant before launch. |
+| Private document storage | **IMPLEMENTED AND TESTED** | Private bucket, signed URLs, MIME/size restrictions and role-based Storage policies are in place; malware scanning and independent security review are still absent. |
+| Malware scanning | **NOT IMPLEMENTED** | Choose and configure a scanner and content-disarm strategy without silently sending customer files to an unapproved third party. |
+| Deletion, retention and recovery | **PARTIAL** | Workspace clear and ZIP restore paths exist; define retention/deletion policy, full account deletion, and complete real recovery drills. |
+| Privacy notice and terms | **NOT COMPLETE** | Publish reviewed policies with the operator identity, contact channel, retention and processing details. |
+| Browser/mobile acceptance | **PARTIAL** | CI runs shell, HTTP-origin and mocked onboarding checks; real Auth/storage multi-account E2E and Android device acceptance remain. |
+| Backup restoration | **PARTIAL** | Full ZIP backup/restore is implemented and mock-flow tested; no independent restore/DR drill against disposable cloud data has been recorded. |
+| Monitoring/support/incident response | **NOT COMPLETE** | Define owners, alerting, escalation and customer support channel. |
+| Customer validation | **NOT COMPLETE** | Complete the supplier interviews and supervised pilot described in PILOT_KIT.md. |
 
 ## Launch promotion
 
