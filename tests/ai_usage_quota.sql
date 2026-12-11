@@ -8,11 +8,23 @@ select set_config('proofport.ai_quota.workspace_id',
  (select workspace_id::text from public.workspace_members where user_id='78787878-7878-4787-8787-787878787878' and role='owner' limit 1),true);
 select set_config('request.jwt.claim.role','service_role',true);
 select set_config('request.jwt.claims','{"role":"service_role"}',true);
-select public.proofport_claim_ai_request(current_setting('proofport.ai_quota.workspace_id')::uuid,'78787878-7878-4787-8787-787878787878',1) as first_request_allowed;
-select public.proofport_claim_ai_request(current_setting('proofport.ai_quota.workspace_id')::uuid,'78787878-7878-4787-8787-787878787878',1) as second_request_allowed;
+select set_config(
+ 'proofport.ai_quota.first_allowed',
+ public.proofport_claim_ai_request(current_setting('proofport.ai_quota.workspace_id')::uuid,'78787878-7878-4787-8787-787878787878',1)::text,
+ true
+);
+select set_config(
+ 'proofport.ai_quota.second_allowed',
+ public.proofport_claim_ai_request(current_setting('proofport.ai_quota.workspace_id')::uuid,'78787878-7878-4787-8787-787878787878',1)::text,
+ true
+);
 select jsonb_build_object(
- 'first_request_allowed',(select public.proofport_claim_ai_request(current_setting('proofport.ai_quota.workspace_id')::uuid,'78787878-7878-4787-8787-787878787878',1) is false),
+ 'first_request_allowed',current_setting('proofport.ai_quota.first_allowed')::boolean,
+ 'first_request_expected',true,
+ 'second_request_allowed',current_setting('proofport.ai_quota.second_allowed')::boolean,
+ 'second_request_expected',false,
  'stored_usage_count',(select count(*) from public.proofport_ai_usage where workspace_id=current_setting('proofport.ai_quota.workspace_id')::uuid and user_id='78787878-7878-4787-8787-787878787878'),
- 'expected_usage_count',1
+ 'stored_usage_count_expected',1
 ) as proofport_ai_quota_test;
+
 rollback;
