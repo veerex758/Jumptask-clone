@@ -247,7 +247,6 @@ try:
             selector.select_option("doc-proofport-test")
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
 
-        page.on("dialog",lambda dialog:dialog.accept())
         with page.expect_download(timeout=20000) as download_info:
             page.locator("[data-download-pack]").click()
         download=download_info.value
