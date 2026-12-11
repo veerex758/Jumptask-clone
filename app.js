@@ -14,6 +14,7 @@ window.startProofPortApp = async (supabase, user) => {
   const blankState=()=>({profile:{name:'',legalName:'',registrationRef:'',offering:'',sector:'Retail & trade',industryCategory:'',country:'Nigeria',state:'',city:'',streetAddress:'',currency:'NGN',start:'',contact:'',contactEmail:'',telephone:'',website:'',identificationDetails:'',logoStoragePath:'',location:''},records:[],documents:[],checklists:[]});
   let state=blankState();
   let workspaceId=null;
+  let editingChecklistId=null;
   let saveChain=Promise.resolve();
   const persistedIds={documents:new Set(),records:new Set(),checklists:new Set()};
   let availableWorkspaces=[];
@@ -382,7 +383,7 @@ window.startProofPortApp = async (supabase, user) => {
         const linkedMarkup=linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml;
         return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:13px 0;border-top:1px solid #eff1f5"><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:11px">${escapeHtml(r.label)}</b><span class="pill ${r.isMandatory===false?'self':'warn'}">${r.isMandatory===false?'Optional':'Mandatory'}</span><span class="pill ${status.key}">${escapeHtml(status.label)}</span></div><small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(status.reason)}</small>${r.validityRule?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Validity rule: '+escapeHtml(r.validityRule)+'</small>':''}${r.additionalConditions?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Buyer conditions: '+escapeHtml(r.additionalConditions)+'</small>':''}${linkedMarkup}${reviewHistory}</div><div><select class="field" style="width:100%" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select></div><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:7px;align-items:center"><select class="field" data-review-status>${reviewStatusOptions}</select><input class="field" data-review-reason minlength="6" maxlength="1000" placeholder="Reviewer reason (6–1000 characters)" value="${escapeHtml(r.manualOverrideReason||'')}"/><button class="btn small" data-save-requirement-review data-checklist-id="${c.id}" data-requirement-id="${r.id}">Save review</button></div></div>`;
       }).join('');
-      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
+      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-edit-checklist="${c.id}">Edit</button><button class="btn small" data-duplicate-checklist="${c.id}">Duplicate</button><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $('[data-map-requirement]').forEach(el=>el.addEventListener('change',async()=>{
@@ -433,7 +434,41 @@ window.startProofPortApp = async (supabase, user) => {
       finally{btn.disabled=false}
     }));
 
-    $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
+    $('[data-edit-checklist]').forEach(btn=>btn.addEventListener('click',()=>{
+      if(activeRole==='viewer'){toast('Your workspace role is read-only.');return}
+      const checklist=state.checklists.find(item=>item.id===btn.dataset.editChecklist);if(!checklist)return;
+      editingChecklistId=checklist.id;
+      $('#c-buyer').value=checklist.buyer||'';
+      $('#c-opportunity').value=checklist.opportunity||'';
+      $('#c-description').value=checklist.description||'';
+      $('#c-deadline').value=checklist.deadline||'';
+      $('#c-reviewed').value=checklist.reviewedOn||today();
+      $('#c-source').value=checklist.source||'';
+      $('#c-validity-rule').value=checklist.validityRule||'';
+      $('#c-additional-conditions').value=checklist.additionalConditions||'';
+      if($('#c-status'))$('#c-status').value=checklist.status||'draft';
+      $('#c-requirements').value=(checklist.requirements||[]).map(item=>(item.isMandatory===false?'[Optional] ':'')+item.label).join('\n');
+      $('#checklist-form button[type="submit"]').textContent='Save checklist changes';
+      $('#checklist-form').scrollIntoView({behavior:'smooth',block:'center'});
+      $('#c-buyer').focus();
+    }));
+    $('[data-duplicate-checklist]').forEach(btn=>btn.addEventListener('click',async()=>{
+      if(activeRole==='viewer'){toast('Your workspace role is read-only.');return}
+      const checklist=state.checklists.find(item=>item.id===btn.dataset.duplicateChecklist);if(!checklist)return;
+      state.checklists.push({
+        ...checklist,id:id(),status:'draft',createdAt:new Date().toISOString(),
+        requirements:(checklist.requirements||[]).map(item=>({
+          id:id(),label:item.label,isMandatory:item.isMandatory!==false,
+          validityRule:item.validityRule||checklist.validityRule||'',
+          additionalConditions:item.additionalConditions||checklist.additionalConditions||'',
+          documentId:null,manualOverrideStatus:null,manualOverrideReason:'',
+          manualReviewedAt:null,reviewHistory:[]
+        }))
+      });
+      await save();
+      toast('Checklist duplicated without linked evidence or prior approvals.');
+    }));
+    $('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
     $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
     $$('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
       const previous=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
@@ -540,26 +575,40 @@ window.startProofPortApp = async (supabase, user) => {
 
   $('#checklist-form').addEventListener('submit',e=>{
     e.preventDefault();
+    const validityRule=$('#c-validity-rule').value.trim().slice(0,500);
+    const additionalConditions=$('#c-additional-conditions').value.trim().slice(0,1000);
     const parsed=[...new Set($('#c-requirements').value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].map(raw=>{
       const optional=/^\[optional\]\s*/i.test(raw);
-      const mandatory=/^\[mandatory\]\s*/i.test(raw);
       const label=raw.replace(/^\[(?:optional|mandatory)\]\s*/i,'').trim().slice(0,220);
-      return {label,isMandatory:!optional,documentId:null,validityRule:$('#c-validity-rule').value.trim().slice(0,500),additionalConditions:$('#c-additional-conditions').value.trim().slice(0,1000)};
+      return {label,isMandatory:!optional,validityRule,additionalConditions};
     }).filter(item=>item.label);
     if(!parsed.length){toast('Add at least one requirement');return}
     if(parsed.length>50){toast('A checklist can contain up to 50 requirements');return}
     const source=$('#c-source').value.trim(),reviewedOn=$('#c-reviewed').value,deadline=$('#c-deadline').value;
     const buyer=$('#c-buyer').value.trim(),opportunity=$('#c-opportunity').value.trim();
     if(!buyer||!opportunity||!source||!isValidDateISO(reviewedOn)||deadline&&!isValidDateISO(deadline)){toast('Enter the buyer, opportunity, source and valid checked/deadline dates');return}
-    state.checklists.push({
-      id:id(),buyer:buyer.slice(0,160),opportunity:opportunity.slice(0,200),
-      description:$('#c-description').value.trim().slice(0,1500),
-      validityRule:$('#c-validity-rule').value.trim().slice(0,500),
-      additionalConditions:$('#c-additional-conditions').value.trim().slice(0,1000),
-      status:'draft',deadline,reviewedOn,source:source.slice(0,500),createdAt:new Date().toISOString(),
-      requirements:parsed.map(item=>({...item,id:id(),manualOverrideStatus:null,manualOverrideReason:'',reviewHistory:[]}))
+    const previous=editingChecklistId?state.checklists.find(item=>item.id===editingChecklistId):null;
+    const existingByLabel=new Map((previous?.requirements||[]).map(item=>[item.label.trim().toLowerCase(),item]));
+    const requirements=parsed.map(item=>{
+      const existing=existingByLabel.get(item.label.toLowerCase());
+      const unchanged=existing&&existing.isMandatory===(item.isMandatory!==false)
+        &&(existing.validityRule||'')===item.validityRule
+        &&(existing.additionalConditions||'')===item.additionalConditions;
+      return unchanged?{...existing,...item}:{...item,id:id(),documentId:null,manualOverrideStatus:null,manualOverrideReason:'',manualReviewedAt:null,reviewHistory:[]};
     });
-    $('#checklist-form').reset();$('#c-reviewed').value=today();save();toast('Buyer checklist created');
+    const updatedChecklist={
+      id:editingChecklistId||id(),buyer:buyer.slice(0,160),opportunity:opportunity.slice(0,200),
+      description:$('#c-description').value.trim().slice(0,1500),validityRule,additionalConditions,
+      status:$('#c-status')?.value||'draft',deadline,reviewedOn,source:source.slice(0,500),
+      createdAt:previous?.createdAt||new Date().toISOString(),requirements
+    };
+    if(previous)Object.assign(previous,updatedChecklist);else state.checklists.push(updatedChecklist);
+    editingChecklistId=null;
+    $('#checklist-form').reset();
+    $('#checklist-form button[type="submit"]').textContent='Create checklist';
+    $('#c-reviewed').value=today();
+    save();
+    toast(previous?'Buyer checklist updated':'Buyer checklist created');
   });
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
   $('#c-reviewed').value=today();
