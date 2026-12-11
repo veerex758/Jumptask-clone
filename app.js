@@ -382,7 +382,7 @@ window.startProofPortApp = async (supabase, user) => {
         const linkedMarkup=linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml;
         return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:13px 0;border-top:1px solid #eff1f5"><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:11px">${escapeHtml(r.label)}</b><span class="pill ${r.isMandatory===false?'self':'warn'}">${r.isMandatory===false?'Optional':'Mandatory'}</span><span class="pill ${status.key}">${escapeHtml(status.label)}</span></div><small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(status.reason)}</small>${r.validityRule?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Validity rule: '+escapeHtml(r.validityRule)+'</small>':''}${r.additionalConditions?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Buyer conditions: '+escapeHtml(r.additionalConditions)+'</small>':''}${linkedMarkup}${reviewHistory}</div><div><select class="field" style="width:100%" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select></div><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:7px;align-items:center"><select class="field" data-review-status>${reviewStatusOptions}</select><input class="field" data-review-reason minlength="6" maxlength="1000" placeholder="Reviewer reason (6–1000 characters)" value="${escapeHtml(r.manualOverrideReason||'')}"/><button class="btn small" data-save-requirement-review data-checklist-id="${c.id}" data-requirement-id="${r.id}">Save review</button></div></div>`;
       }).join('');
-      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
+      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
@@ -421,8 +421,11 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function printChecklist(cid){
     const c=state.checklists.find(x=>x.id===cid);if(!c)return;
-    const lines=c.requirements.map((r,i)=>{const doc=state.documents.find(d=>d.id===r.documentId);const status=requirementStatus(r);return `<li><b>${escapeHtml(r.label)}</b><br/>Status: ${escapeHtml(status.label)}${doc?' · File: '+escapeHtml(doc.name)+' · Category: '+escapeHtml(doc.category||'Not recorded'):' '} </li>`}).join('');
-    $('#print-sheet').innerHTML=`<div style="font-size:11px;color:#526dff;font-weight:800;letter-spacing:1.4px">PROOFPORT · BUYER READINESS REPORT</div><h1>${escapeHtml(c.buyer)}</h1><p><b>Opportunity:</b> ${escapeHtml(c.opportunity)}<br/><b>Deadline:</b> ${c.deadline?fmtDate(c.deadline):'Not recorded'}<br/><b>Requirements checked:</b> ${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}<br/><b>Source:</b> ${escapeHtml(c.source)}</p><ol>${lines}</ol><div class="notice"><b>Important:</b> This report is a user-generated preparation aid. A linked file is not independently verified, and this report does not establish eligibility or buyer acceptance. Review the current notice and submit all original documents through the buyer's required channel.</div><p style="color:#77839a">Generated locally by ProofPort · ${fmtDate(today())}</p>`;
+    const lines=c.requirements.map(r=>{
+      const doc=state.documents.find(d=>d.id===r.documentId),status=requirementStatus(r);
+      return `<li><b>${escapeHtml(r.label)}</b> · ${r.isMandatory===false?'Optional':'Mandatory'}<br/>Status: ${escapeHtml(status.label)} — ${escapeHtml(status.reason)}${doc?' · File: '+escapeHtml(doc.name)+' · Category: '+escapeHtml(doc.category||'Not recorded'):' '}${r.validityRule?' · Validity: '+escapeHtml(r.validityRule):''}${r.additionalConditions?' · Conditions: '+escapeHtml(r.additionalConditions):''}${r.manualOverrideReason?' · Reviewer note: '+escapeHtml(r.manualOverrideReason):''}</li>`;
+    }).join('');
+    $('#print-sheet').innerHTML=`<div style="font-size:11px;color:#526dff;font-weight:800;letter-spacing:1.4px">PROOFPORT · BUYER READINESS REPORT</div><h1>${escapeHtml(c.buyer)}</h1><p><b>Opportunity:</b> ${escapeHtml(c.opportunity)}<br/><b>Description:</b> ${escapeHtml(c.description||'Not recorded')}<br/><b>Deadline:</b> ${c.deadline?fmtDate(c.deadline):'Not recorded'}<br/><b>Requirements checked:</b> ${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}<br/><b>Source:</b> ${escapeHtml(c.source)}<br/><b>Validity rule:</b> ${escapeHtml(c.validityRule||'Not specified')}<br/><b>Additional conditions:</b> ${escapeHtml(c.additionalConditions||'None recorded')}</p><ol>${lines}</ol><div class="notice"><b>Important:</b> This report is a user-generated preparation aid. A linked file is not independently verified, and this report does not establish eligibility or buyer acceptance. Review the current notice and submit all original documents through the buyer's required channel.</div><p style="color:#77839a">Generated locally by ProofPort · ${fmtDate(today())}</p>`;
     document.body.classList.add('print-checklist');
     const cleanup=()=>document.body.classList.remove('print-checklist');
     window.addEventListener('afterprint',cleanup,{once:true});
@@ -513,12 +516,26 @@ window.startProofPortApp = async (supabase, user) => {
   }
 
   $('#checklist-form').addEventListener('submit',e=>{
-    e.preventDefault();const lines=[...new Set($('#c-requirements').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
-    if(!lines.length){toast('Add at least one requirement');return}
-    if(lines.length>50){toast('A checklist can contain up to 50 requirements');return}
+    e.preventDefault();
+    const parsed=[...new Set($('#c-requirements').value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].map(raw=>{
+      const optional=/^\[optional\]\s*/i.test(raw);
+      const mandatory=/^\[mandatory\]\s*/i.test(raw);
+      const label=raw.replace(/^\[(?:optional|mandatory)\]\s*/i,'').trim().slice(0,220);
+      return {label,isMandatory:!optional,documentId:null,validityRule:$('#c-validity-rule').value.trim().slice(0,500),additionalConditions:$('#c-additional-conditions').value.trim().slice(0,1000)};
+    }).filter(item=>item.label);
+    if(!parsed.length){toast('Add at least one requirement');return}
+    if(parsed.length>50){toast('A checklist can contain up to 50 requirements');return}
     const source=$('#c-source').value.trim(),reviewedOn=$('#c-reviewed').value,deadline=$('#c-deadline').value;
-    if(!source||!isValidDateISO(reviewedOn)||deadline&&!isValidDateISO(deadline)){toast('Enter a source reference and valid checked/deadline dates');return}
-    state.checklists.push({id:id(),buyer:$('#c-buyer').value.trim().slice(0,160),opportunity:$('#c-opportunity').value.trim().slice(0,200),deadline,reviewedOn,source:source.slice(0,500),createdAt:new Date().toISOString(),requirements:lines.map(label=>({id:id(),label:label.slice(0,220),documentId:null}))});
+    const buyer=$('#c-buyer').value.trim(),opportunity=$('#c-opportunity').value.trim();
+    if(!buyer||!opportunity||!source||!isValidDateISO(reviewedOn)||deadline&&!isValidDateISO(deadline)){toast('Enter the buyer, opportunity, source and valid checked/deadline dates');return}
+    state.checklists.push({
+      id:id(),buyer:buyer.slice(0,160),opportunity:opportunity.slice(0,200),
+      description:$('#c-description').value.trim().slice(0,1500),
+      validityRule:$('#c-validity-rule').value.trim().slice(0,500),
+      additionalConditions:$('#c-additional-conditions').value.trim().slice(0,1000),
+      status:'draft',deadline,reviewedOn,source:source.slice(0,500),createdAt:new Date().toISOString(),
+      requirements:parsed.map(item=>({...item,id:id(),manualOverrideStatus:null,manualOverrideReason:'',reviewHistory:[]}))
+    });
     $('#checklist-form').reset();$('#c-reviewed').value=today();save();toast('Buyer checklist created');
   });
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
@@ -537,11 +554,12 @@ window.startProofPortApp = async (supabase, user) => {
         expiryStatus:expiryInfo(doc)
       })),
       checklists:state.checklists.map(checklist=>({
-        buyer:checklist.buyer,opportunity:checklist.opportunity,source:checklist.source,
+        buyer:checklist.buyer,opportunity:checklist.opportunity,description:checklist.description||'',source:checklist.source,
+        validityRule:checklist.validityRule||'',additionalConditions:checklist.additionalConditions||'',status:checklist.status||'draft',
         reviewedOn:checklist.reviewedOn,deadline:checklist.deadline||null,
         requirements:checklist.requirements.map(requirement=>{
-          const doc=state.documents.find(item=>item.id===requirement.documentId);
-          return {label:requirement.label,documentName:doc?.name||null,status:requirementStatus(requirement).label};
+          const doc=state.documents.find(item=>item.id===requirement.documentId),status=requirementStatus(requirement);
+          return {label:requirement.label,isMandatory:requirement.isMandatory!==false,validityRule:requirement.validityRule||'',additionalConditions:requirement.additionalConditions||'',documentName:doc?.name||null,status:status.label,reason:status.reason,manualOverrideReason:requirement.manualOverrideReason||''};
         })
       })),
       activity:state.records.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(record=>({
