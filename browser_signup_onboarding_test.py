@@ -71,6 +71,13 @@ def supabase_route(route):
           "user_metadata":{"full_name":"Onboarding Supplier"},"identities":[]
         }))
         return
+    if path.startswith("/auth/v1/recover") and method=="POST":
+        payload=json.loads(request.post_data or "{}")
+        if payload.get("email")!="onboarding@example.invalid":
+            route.fulfill(status=400,content_type="application/json",body=json.dumps({"message":"Unexpected test email"}))
+            return
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({}))
+        return
     if path.startswith("/functions/v1/proofport-manage-members") and method=="POST":
         body=json.loads(request.post_data or "{}")
         membership_actions.append(body)
@@ -318,8 +325,25 @@ try:
         assert any(method=="POST" and "/proofport_vendor_passports" in path for method,path in requests_seen)
         assert any(path.startswith("/functions/v1/proofport-manage-members") for _,path in requests_seen)
         assert any(method=="GET" and path.startswith("/rest/v1/workspace_members") for method,path in requests_seen)
+        # Verify the real browser client sends a recovery request to Supabase
+        # and presents a non-enumerating success message. Delivery depends on
+        # the configured Supabase Auth SMTP provider.
+        recovery_page=browser.new_page(viewport={"width":390,"height":844})
+        recovery_page.route(f"{SUPABASE_ORIGIN}/**",supabase_route)
+        recovery_page.goto(BASE_URL,wait_until="networkidle",timeout=30000)
+        recovery_page.locator("#marketing-sign-in").click()
+        recovery_page.locator("#auth-email").fill("onboarding@example.invalid")
+        with recovery_page.expect_response(lambda response: "/auth/v1/recover" in response.url and response.request.method=="POST" and response.status==200,timeout=15000):
+            recovery_page.locator("#auth-forgot-password").click()
+        assert "If an account exists" in recovery_page.locator("#auth-message").inner_text()
+        assert recovery_page.locator("#auth-recovery-form").is_hidden()
+        recovery_page.locator("#auth-mode").select_option("signup")
+        assert recovery_page.locator("#auth-forgot-password").is_hidden()
+        assert any(method=="POST" and path.startswith("/auth/v1/recover") for method,path in requests_seen)
+        recovery_page.close()
+
         assert not errors,errors
-        print("PASS signup, workspace membership, profile save, procurement pack export, Vendor Passport issue/revoke, and full ZIP backup/restore")
+        print("PASS signup, password-reset request, workspace membership, profile save, private document upload, procurement pack export, Vendor Passport issue/revoke, and full ZIP backup/restore")
         browser.close()
 finally:
     process.terminate()
