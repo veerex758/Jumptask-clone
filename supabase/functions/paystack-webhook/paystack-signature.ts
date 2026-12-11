@@ -59,7 +59,7 @@ export async function verifyPaystackWebhookSignature({
     const signatures = fields
       .filter((field) => field.startsWith('v1='))
       .map((field) => field.slice(3).split(':').at(-1))
-      .filter((value) => /^[0-9a-f]{128}$/i.test(value));
+      .filter((value): value is string => typeof value === 'string' && /^[0-9a-f]{128}$/i.test(value));
     return signatures.some((signature) => constantTimeHexEqual(expected, signature));
   }
 
