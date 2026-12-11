@@ -4,7 +4,7 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 
 ## Before enabling provider-backed features
 
-- [ ] In Supabase Edge Function Secrets, add `OPENAI_API_KEY` and optionally `OPENAI_MODEL=gpt-6-luna`.
+- [ ] In Supabase Edge Function Secrets, add `GROQ_API_KEY` and optionally `GROQ_MODEL=openai/gpt-oss-120b`.
 - [ ] Add Paystack test credentials as `PAYSTACK_SECRET_KEY=sk_test_...`, `PAYSTACK_WEBHOOK_SECRET=whsec_...`, and `PAYSTACK_MODE=test`.
 - [ ] Add an HTTPS `PAYSTACK_CALLBACK_URL` on the Preview host if a fixed callback is required.
 - [ ] In Paystack's API configuration, set the webhook URL to `https://cszkhqmdfvhvyxfqpcyv.supabase.co/functions/v1/paystack-webhook`.
@@ -15,10 +15,10 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 
 ## AI acceptance
 
-- [ ] With no OpenAI secret, confirm the Edge Function fails closed and the UI provides local rules-based guidance.
-- [ ] Add the test/project OpenAI key to Supabase Function Secrets.
+- [ ] With no Groq secret, confirm the Edge Function fails closed and the UI provides local rules-based guidance.
+- [ ] Add the Groq API key to Supabase Function Secrets.
 - [ ] Sign in as a user with access to a synthetic test workspace and submit a query about the exact supplier metadata in that workspace.
-- [ ] Confirm the function returns a non-empty response from the Responses API.
+- [ ] Confirm the function returns a non-empty response from the Groq Chat Completions API.
 - [ ] Confirm the answer references only supplied workspace metadata and clearly describes document matches as suggestions, not verification.
 - [ ] Confirm the function does not send file bytes or private document contents to the AI provider.
 - [ ] Confirm another authenticated tenant receives 403 for a workspace they do not belong to.
@@ -46,7 +46,7 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 
 ## Explicit not-yet-live items
 
-- Real OpenAI responses remain unverified until the secret is set and a signed-in test request is made.
+- Real Groq responses remain unverified until the secret is set and a signed-in test request is made. OpenAI is intentionally not called; its integration is on hold.
 - Real Paystack API checkout and webhook delivery remain unverified until test credentials and approved prices are configured.
 - Recurring automatic billing, refunds, invoices, cancellation, and tax receipts are not in this integration.
 - Production deployment remains a separately approved action.
