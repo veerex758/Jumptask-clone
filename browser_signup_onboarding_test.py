@@ -220,9 +220,18 @@ try:
         page.get_by_text("onboarding@example.invalid").wait_for(state="visible",timeout=15000)
         page.locator("#settings-edit").click()
         page.locator("#p-name").fill("Northstar Office Supplies Ltd")
+        page.locator("#p-legal-name").fill("Northstar Office Supplies Nigeria Limited")
         page.locator("#p-registration").fill("RC-ONBOARD-2026")
         page.locator("#p-offering").fill("Office stationery and procurement supplies")
         page.locator("#p-sector").select_option(label="Retail & trade")
+        page.locator("#p-industry-category").fill("Office supplies and wholesale")
+        page.locator("#p-state").fill("FCT")
+        page.locator("#p-city").fill("Abuja")
+        page.locator("#p-address").fill("12 Test Crescent, Central Area")
+        page.locator("#p-contact-email").fill("procurement@northstar.example")
+        page.locator("#p-telephone").fill("+2348000000000")
+        page.locator("#p-website").fill("https://northstar.example")
+        page.locator("#p-identification").fill("RC-ONBOARD-2026")
         page.locator("#profile-form button[type='submit']").click()
         page.wait_for_function("() => document.querySelector('#hero-name')?.textContent.includes('Northstar Office Supplies Ltd')",timeout=15000)
         page.wait_for_function("() => document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
@@ -232,6 +241,14 @@ try:
         assert saved["business_name"]=="Northstar Office Supplies Ltd"
         assert saved["registration_ref"]=="RC-ONBOARD-2026"
         assert saved["offering"]=="Office stationery and procurement supplies"
+        assert saved["legal_name"]=="Northstar Office Supplies Nigeria Limited"
+        assert saved["industry_category"]=="Office supplies and wholesale"
+        assert saved["state"]=="FCT" and saved["city"]=="Abuja"
+        assert saved["street_address"]=="12 Test Crescent, Central Area"
+        assert saved["contact_email"]=="procurement@northstar.example"
+        assert saved["telephone"]=="+2348000000000"
+        assert saved["website"]=="https://northstar.example"
+        assert saved["identification_details"]=="RC-ONBOARD-2026"
 
         # Upload a synthetic PDF through the actual document-vault form. The
         # storage request and persisted metadata must be created by the app.
