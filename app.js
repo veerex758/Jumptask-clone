@@ -815,9 +815,10 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function renderTeamMembers(){
     const host=$('#team-member-list');if(!host)return;
-    if(!['owner','admin'].includes(activeRole)){host.innerHTML='<p class="footer-note">Only workspace owners and admins can view or manage the team roster.</p>';return}
+    const canManage=['owner','admin'].includes(activeRole);
+    const inviteForm=$('#team-invite-form');if(inviteForm)inviteForm.hidden=!canManage;
     const adminOption=$('#team-invite-role')?.querySelector('option[value="admin"]');if(adminOption)adminOption.hidden=activeRole!=='owner';
-    const inviteForm=$('#team-invite-form');if(inviteForm)inviteForm.hidden=!['owner','admin'].includes(activeRole);
+    if(!canManage){host.innerHTML='<p class="footer-note">Only workspace owners and admins can view or manage the team roster.</p>';return}
     host.innerHTML=teamMembers.length?teamMembers.map(member=>{
       const protectedMember=member.is_owner||(activeRole==='admin'&&member.role==='admin');
       const roleOptions=(member.is_owner?['owner']:['member','viewer',...(activeRole==='owner'?['admin']:[])]).map(role=>`<option value="${role}" ${member.role===role?'selected':''}>${role}</option>`).join('');
