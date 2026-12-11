@@ -118,7 +118,9 @@ try:
         browser=playwright.chromium.launch(**options)
         page=browser.new_page(viewport={"width":1440,"height":1000})
         errors=[]
+        console_errors=[]
         page.on("pageerror",lambda error:errors.append(str(error)))
+        page.on("console",lambda message:console_errors.append(message.text) if message.type=="error" else None)
         page.route(f"{SUPABASE_ORIGIN}/**",supabase_route)
         page.goto(BASE_URL,wait_until="networkidle",timeout=30000)
         assert page.locator("#marketing-site").is_visible()
@@ -130,7 +132,15 @@ try:
         page.locator("#auth-form button[type='submit']").click()
         page.locator("#welcome-title").wait_for(state="visible",timeout=20000)
         assert page.locator(".app").is_visible()
-        page.wait_for_function("document.querySelector('#workspace-select')?.options.length > 0",timeout=20000)
+        try:
+            page.wait_for_function("document.querySelector('#workspace-select')?.options.length > 0",timeout=20000)
+        except Exception as error:
+            auth_message=page.locator("#auth-message").inner_text()
+            print("ONBOARDING DEBUG: auth_message=",auth_message)
+            print("ONBOARDING DEBUG: page_errors=",errors)
+            print("ONBOARDING DEBUG: console_errors=",console_errors)
+            print("ONBOARDING DEBUG: requests_seen=",requests_seen)
+            raise AssertionError("Supplier app failed to finish workspace bootstrap") from error
         selected_workspace=page.locator("#workspace-select").input_value()
         assert selected_workspace==WORKSPACE_ID, f"Unexpected active workspace: {selected_workspace}"
         assert "Onboarding Supplier workspace" in page.locator("#workspace-select").inner_text()
