@@ -225,6 +225,8 @@ try:
         assert uploaded_document_id, "Uploaded document must appear in the private vault"
 
         page.on("dialog", lambda dialog: dialog.accept())
+        # Return to Settings before testing the workspace team controls.
+        page.locator(".nav button[data-page='settings']").click()
         # Verify owner-controlled workspace invitations, role changes and removal.
         page.locator("#team-invite-email").fill("collaborator@example.invalid")
         page.locator("#team-invite-role").select_option("member")
