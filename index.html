@@ -202,15 +202,23 @@
 
 <!-- Profile modal -->
 <div class="modal-backdrop" id="profile-modal"><div class="modal"><div class="modal-head"><h3>Business profile</h3><button class="close" data-close="profile-modal">×</button></div><form id="profile-form"><div class="modal-body"><div class="form-grid">
-  <div class="form-group full"><label for="p-name">Business / trading name</label><input class="field" id="p-name" placeholder="Your registered or trading name" required/></div>
-  <div class="form-group"><label for="p-registration">Registration reference (optional)</label><input class="field" id="p-registration" placeholder="CAC / business registration no."/></div>
-  <div class="form-group"><label for="p-offering">Goods / services supplied</label><input class="field" id="p-offering" placeholder="e.g. office supplies, cleaning"/></div>
-  <div class="form-group"><label for="p-sector">Sector</label><select id="p-sector"><option>Retail & trade</option><option>Food & hospitality</option><option>Professional services</option><option>Creative & media</option><option>Construction & trades</option><option>Transport & logistics</option><option>Agriculture</option><option>Manufacturing</option><option>Other</option></select></div>
-  <div class="form-group"><label for="p-country">Country</label><input class="field" id="p-country" value="Nigeria"/></div>
+  <div class="form-group full"><label for="p-name">Business / trading name</label><input class="field" id="p-name" maxlength="180" placeholder="Your trading name" required/></div>
+  <div class="form-group full"><label for="p-legal-name">Registered business name</label><input class="field" id="p-legal-name" maxlength="180" placeholder="Exact name on official registration documents"/></div>
+  <div class="form-group"><label for="p-registration">Registration number</label><input class="field" id="p-registration" maxlength="100" placeholder="CAC / business registration no."/></div>
+  <div class="form-group"><label for="p-sector">Business type / sector</label><select id="p-sector"><option>Retail & trade</option><option>Food & hospitality</option><option>Professional services</option><option>Creative & media</option><option>Construction & trades</option><option>Transport & logistics</option><option>Agriculture</option><option>Manufacturing</option><option>Other</option></select></div>
+  <div class="form-group"><label for="p-industry-category">Industry / category</label><input class="field" id="p-industry-category" maxlength="120" placeholder="e.g. ICT, building materials, catering"/></div>
+  <div class="form-group full"><label for="p-offering">Business description / goods and services</label><textarea class="field" id="p-offering" maxlength="1500" rows="2" placeholder="Describe your business and what you supply"></textarea></div>
+  <div class="form-group"><label for="p-country">Country</label><input class="field" id="p-country" maxlength="100" value="Nigeria"/></div>
+  <div class="form-group"><label for="p-state">State / province</label><input class="field" id="p-state" maxlength="100" placeholder="e.g. FCT"/></div>
+  <div class="form-group"><label for="p-city">City / town</label><input class="field" id="p-city" maxlength="100" placeholder="e.g. Abuja"/></div>
+  <div class="form-group full"><label for="p-address">Street address</label><textarea class="field" id="p-address" maxlength="500" rows="2" placeholder="Registered or operating business address"></textarea></div>
+  <div class="form-group"><label for="p-contact-email">Business contact email</label><input class="field" id="p-contact-email" type="email" maxlength="254" autocomplete="email" placeholder="procurement@business.com"/></div>
+  <div class="form-group"><label for="p-telephone">Business telephone</label><input class="field" id="p-telephone" type="tel" maxlength="40" autocomplete="tel" placeholder="+234..."/></div>
+  <div class="form-group full"><label for="p-website">Business website</label><input class="field" id="p-website" type="url" maxlength="500" placeholder="https://business.com"/></div>
   <div class="form-group"><label for="p-currency">Reporting currency</label><select id="p-currency"><option value="NGN">NGN — Nigerian naira</option><option value="USD">USD — US dollar</option><option value="GHS">GHS — Ghanaian cedi</option><option value="KES">KES — Kenyan shilling</option><option value="ZAR">ZAR — South African rand</option><option value="GBP">GBP — British pound</option><option value="EUR">EUR — Euro</option></select></div>
   <div class="form-group"><label for="p-start">Operating since</label><input class="field" id="p-start" type="date"/></div>
-  <div class="form-group"><label for="p-contact">Business contact (optional)</label><input class="field" id="p-contact" placeholder="Email or phone"/></div>
-  <div class="form-group full"><label for="p-location">City / region (optional)</label><input class="field" id="p-location" placeholder="e.g. Abuja, FCT"/></div>
+  <div class="form-group"><label for="p-contact">Additional contact information (optional)</label><input class="field" id="p-contact" maxlength="180" placeholder="Alternative contact details"/></div>
+  <div class="form-group full"><label for="p-identification">Relevant identification details (optional)</label><textarea class="field" id="p-identification" maxlength="1000" rows="2" placeholder="Only enter identifiers appropriate to share in your supplier profile. Do not enter passwords or full payment-card details."></textarea></div>
   </div><div class="callout">Only add details you are comfortable including in a document you may share with others.</div></div><div class="modal-foot"><button type="button" class="btn" data-close="profile-modal">Cancel</button><button class="btn primary" type="submit">Save profile</button></div></form></div></div>
 
 <!-- Vendor document intake modal -->
