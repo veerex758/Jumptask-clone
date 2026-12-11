@@ -63,3 +63,41 @@ ProofPort helps suppliers prepare and organise evidence. It does not authenticat
 ## Release policy
 
 The 1 January 2027 target is a controlled pilot target only. Production remains disabled until the release gates in [LAUNCH_ROADMAP.md](./LAUNCH_ROADMAP.md) are met and the owner explicitly authorises production deployment.
+
+## 0.6.0 provider configuration and checkout verification
+
+The current branch contains a Paystack server integration scaffold and is deliberately fail-closed while credentials or approved prices are absent.
+
+### Configure Supabase Edge Function secrets
+
+In the Supabase Dashboard for the ProofPort project, open **Edge Functions → Secrets** and add these values directly there (never commit them to GitHub or place them in a `VITE_*` variable):
+
+| Secret | Purpose |
+|---|---|
+| `OPENAI_API_KEY` | Enables real Responses API answers in the procurement assistant. |
+| `PAYSTACK_SECRET_KEY` | Paystack server API key. Start with a test key (`sk_test_...`). |
+| `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret (`whsec_...`). |
+| `PAYSTACK_MODE` | Set to `test` for the first integration pass. |
+| `PAYSTACK_CALLBACK_URL` | Optional HTTPS return URL for the Preview app. |
+
+Supabase injects its own Supabase API keys into Edge Functions; do not create new secrets with the reserved `SUPABASE_` prefix. Edge Function secrets are configured in the Supabase Dashboard or by the Supabase CLI. See [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets).
+
+### Set approved plan prices
+
+Paid plans in `public.proofport_plan_catalog` are seeded with `amount_minor = NULL` and `is_active = false`. This is intentional: checkout stays disabled until the business owner approves each NGN price. Paystack amounts are stored in the smallest currency unit (kobo). Do not activate the plans using sample amounts. After the final NGN prices and billing periods are agreed, update the catalogue from an authorised database session.
+
+### Configure Paystack
+
+Set the webhook URL in Paystack's Developers → API configuration to:
+
+`https://cszkhqmdfvhvyxfqpcyv.supabase.co/functions/v1/paystack-webhook`
+
+Generate the signing secret, configure it in Supabase, and keep the Paystack API secret as well for server-side transaction verification. The webhook checks the raw body against `Paystack-Signature`, enforces the five-minute timestamp window, checks all `v1` signatures during key rotation, then independently calls Paystack's Verify Transaction API. It only activates a subscription when the reference, status, amount, currency and payer email match the pending server-side attempt. See [Paystack webhook signatures](https://paystack.com/docs/payments/webhooks/) and [Paystack payment verification](https://paystack.com/docs/payments/verify-payments/).
+
+This integration currently provisions a fixed paid period after one successful verified transaction. It does **not** yet implement recurring automatic billing, cancellation, prorations, refunds, chargebacks, invoices or tax receipts. Keep it in test mode until all test transactions and webhook retries are verified.
+
+### Test coverage
+
+`npm run test:onboarding` runs a Playwright signup-to-first-business journey with a mocked Supabase service. `tests/onboarding_signup_flow.sql` separately exercises the actual Supabase Auth signup trigger, default workspace and plan creation, supplier profile, buyer checklist and cross-tenant isolation in a rollback transaction.
+
+`tests/paystack-signature.test.js` tests valid current signatures, key rotation, altered body rejection, stale timestamp rejection, legacy signature fallback and unsigned requests. `tests/paystack_finalize_transaction.sql` provides a database finalizer integration script for an authorised test session; the external Paystack API and real webhook delivery must still be tested with the project's Paystack test credentials.

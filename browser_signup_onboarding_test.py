@@ -116,6 +116,7 @@ try:
         assert page.locator("#workspace-select").input_value()==WORKSPACE_ID
         assert "Onboarding Supplier workspace" in page.locator("#workspace-select").inner_text()
         assert page.locator("#billing-current-plan").inner_text()=="Founding pilot"
+        page.locator(".nav button[data-page='settings']").click()
         page.locator("#settings-edit").click()
         page.locator("#p-name").fill("Northstar Office Supplies Ltd")
         page.locator("#p-registration").fill("RC-ONBOARD-2026")
