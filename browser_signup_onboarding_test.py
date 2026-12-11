@@ -361,8 +361,10 @@ try:
         assert "Matched" in page.locator(".requirement-row").nth(0).inner_text()
         assert "Missing" in page.locator(".requirement-row").nth(3).inner_text(), "A duplicate must not inherit linked evidence or prior review"
 
+        # The duplicate checklist is newest-first and intentionally has no mapped evidence.
+        # Export the original checklist (the second card), which retains the uploaded source file.
         with page.expect_download(timeout=20000) as download_info:
-            page.locator("[data-download-pack]").first.click()
+            page.locator("[data-download-pack]").nth(1).click()
         download=download_info.value
         archive_path=tempfile.NamedTemporaryFile(suffix=".zip",delete=False).name
         download.save_as(archive_path)
@@ -401,6 +403,16 @@ try:
             print("BACKUP RESTORE DEBUG: storage_requests=",[(method,path) for method,path in requests_seen if path.startswith("/storage/v1/object/")])
             raise
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
+        restored_profile=created_profiles[-1]
+        assert restored_profile["legal_name"]=="Northstar Office Supplies Nigeria Limited"
+        assert restored_profile["industry_category"]=="Office supplies and wholesale"
+        assert restored_profile["state"]=="FCT" and restored_profile["city"]=="Abuja"
+        assert restored_profile["street_address"]=="12 Test Crescent, Central Area"
+        assert restored_profile["contact_email"]=="procurement@northstar.example"
+        assert restored_profile["telephone"]=="+2348000000000"
+        assert restored_profile["website"]=="https://northstar.example"
+        assert restored_profile["identification_details"]=="RC-ONBOARD-2026"
+        assert restored_profile["logo_storage_path"]==saved["logo_storage_path"], "A same-workspace logo path should remain valid after restore"
 
         assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
         assert any(method in ("POST","PUT") and path.startswith("/storage/v1/object/") for method,path in requests_seen), requests_seen

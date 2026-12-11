@@ -901,10 +901,29 @@ window.startProofPortApp = async (supabase, user) => {
       state={
         ...state,
         profile:{
-          name:profile.name||'',registrationRef:profile.registrationRef||profile.registration_ref||'',
-          offering:profile.offering||'',sector:profile.sector||'Retail & trade',
-          country:profile.country||'Nigeria',currency:profile.currency||'NGN',
-          start:profile.start||profile.operating_since||'',contact:profile.contact||'',location:profile.location||''
+          name:profile.name||'',
+          legalName:profile.legalName||profile.legal_name||'',
+          registrationRef:profile.registrationRef||profile.registration_ref||'',
+          offering:profile.offering||'',
+          sector:profile.sector||'Retail & trade',
+          industryCategory:profile.industryCategory||profile.industry_category||'',
+          country:profile.country||'Nigeria',
+          state:profile.state||'',
+          city:profile.city||profile.location||'',
+          streetAddress:profile.streetAddress||profile.street_address||'',
+          currency:profile.currency||'NGN',
+          start:profile.start||profile.operating_since||'',
+          contact:profile.contact||'',
+          contactEmail:profile.contactEmail||profile.contact_email||'',
+          telephone:profile.telephone||'',
+          website:profile.website||'',
+          identificationDetails:profile.identificationDetails||profile.identification_details||'',
+          // Preserve a logo only when it already belongs to this destination workspace.
+          // A backup from another workspace must never retain an inaccessible foreign storage path.
+          logoStoragePath:(typeof profile.logoStoragePath==='string'
+            && profile.logoStoragePath.startsWith(workspaceId + '/branding/')
+            && !profile.logoStoragePath.includes('..'))?profile.logoStoragePath:'',
+          location:profile.location||profile.city||''
         },
         documents:[...state.documents,...restoredDocuments],
         records:[...state.records,...restoredRecords],
