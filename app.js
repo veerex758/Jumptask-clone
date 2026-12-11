@@ -191,6 +191,13 @@ window.startProofPortApp = async (supabase, user) => {
     $('#readiness-checks').innerHTML=checks.map(([label,ok])=>`<div class="check-row"><span class="check-dot ${ok?'done':''}">${ok?'✓':'·'}</span>${label}</div>`).join('');
     const detail=$('#readiness-details');
     if(detail)detail.textContent=readiness.actions.slice(0,3).join(' ' )||'Your saved supplier profile and current documents are in good shape. Recheck the buyer’s latest notice before submission.';
+    const onboarding=[['Set up business profile',!!(p.name&&p.registrationRef&&p.offering),'settings'],['Add core evidence',state.documents.length>0,'vault'],['Prepare for a buyer',state.checklists.length>0,'checklists']];
+    const completed=onboarding.filter(item=>item[1]).length;
+    const progress=$('#onboarding-progress');
+    if(progress)progress.textContent=`${completed}/3 steps completed · ${completed===3?'Your first supplier setup is complete.':'Complete these steps to build a stronger supplier record.'}`;
+    const onboardingHost=$('#onboarding-steps');
+    if(onboardingHost)onboardingHost.innerHTML=onboarding.map(([label,done,page],i)=>`<div class="onboarding-step"><b>${done?'✓ ':String(i+1).padStart(2,'0')+' · '}${label}</b><span>${done?'Completed':'Recommended next step'}</span><button class="btn small" data-goto="${page}" style="margin-top:9px">${done?'Review':'Continue'}</button></div>`).join('');
+    $$('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
     $('#avatar').textContent=(p.name||'PP').split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 const authScreen = document.querySelector('#auth-screen');
+const marketingScreen = document.querySelector('#marketing-site');
 const authForm = document.querySelector('#auth-form');
 const authMessage = document.querySelector('#auth-message');
 const appShell = document.querySelector('.app');
@@ -25,6 +26,18 @@ function setMode() {
 
 modeSelect.addEventListener('change', setMode);
 setMode();
+function showAuth(mode = 'signin') {
+  marketingScreen.hidden = true;
+  authScreen.hidden = false;
+  modeSelect.value = mode;
+  setMode();
+  document.querySelector('#auth-email').focus();
+}
+document.querySelector('#marketing-sign-in')?.addEventListener('click', () => showAuth('signin'));
+document.querySelector('#marketing-start')?.addEventListener('click', () => showAuth('signup'));
+document.querySelector('#marketing-start-main')?.addEventListener('click', () => showAuth('signup'));
+document.querySelector('#marketing-start-bottom')?.addEventListener('click', () => showAuth('signup'));
+document.querySelector('#auth-back')?.addEventListener('click', () => { authScreen.hidden = true; marketingScreen.hidden = false; });
 
 if (!supabaseUrl || !supabasePublishableKey) {
   showMessage('The application is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the local environment.', true);
@@ -43,12 +56,14 @@ if (!supabaseUrl || !supabasePublishableKey) {
     if (!user) {
       mountedUserId = null;
       appShell.hidden = true;
-      authScreen.hidden = false;
+      authScreen.hidden = true;
+      marketingScreen.hidden = false;
       return;
     }
     if (mountedUserId === user.id) return;
     if (mountPromise) await mountPromise;
     mountedUserId = user.id;
+    marketingScreen.hidden = true;
     authScreen.hidden = true;
     appShell.hidden = false;
     mountPromise = import('../app.js').catch(() => undefined);
