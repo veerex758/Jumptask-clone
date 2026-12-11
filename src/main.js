@@ -9,6 +9,13 @@ const signOutButton = document.querySelector('#signout-button');
 const modeSelect = document.querySelector('#auth-mode');
 const nameField = document.querySelector('#auth-name-wrap');
 const submitButton = authForm.querySelector('button[type="submit"]');
+const forgotPasswordButton = document.querySelector('#auth-forgot-password');
+const recoveryForm = document.querySelector('#auth-recovery-form');
+const recoveryBackButton = document.querySelector('#auth-recovery-back');
+const recoverySubmitButton = recoveryForm.querySelector('button[type="submit"]');
+
+let passwordRecoveryMode = false;
+let recoverySession = null;
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -22,11 +29,44 @@ function setMode() {
   const signingUp = modeSelect.value === 'signup';
   nameField.hidden = !signingUp;
   submitButton.textContent = signingUp ? 'Create supplier account' : 'Sign in';
+  forgotPasswordButton.hidden = signingUp || passwordRecoveryMode;
+}
+
+function showPasswordRecovery(session) {
+  passwordRecoveryMode = true;
+  recoverySession = session || null;
+  marketingScreen.hidden = true;
+  authScreen.hidden = false;
+  appShell.hidden = true;
+  authForm.hidden = true;
+  forgotPasswordButton.hidden = true;
+  recoveryForm.hidden = false;
+  document.querySelector('#auth-title').textContent = 'Choose a new password.';
+  document.querySelector('#auth-password').value = '';
+  document.querySelector('#auth-new-password').value = '';
+  document.querySelector('#auth-confirm-password').value = '';
+  showMessage('Enter a new password for your ProofPort account.');
+  document.querySelector('#auth-new-password').focus();
+}
+
+function leavePasswordRecovery() {
+  passwordRecoveryMode = false;
+  recoverySession = null;
+  recoveryForm.hidden = true;
+  authForm.hidden = false;
+  document.querySelector('#auth-title').textContent = 'Your supplier workspace.';
+  modeSelect.value = 'signin';
+  setMode();
 }
 
 modeSelect.addEventListener('change', setMode);
 setMode();
 function showAuth(mode = 'signin') {
+  passwordRecoveryMode = false;
+  recoverySession = null;
+  recoveryForm.hidden = true;
+  authForm.hidden = false;
+  document.querySelector('#auth-title').textContent = 'Your supplier workspace.';
   marketingScreen.hidden = true;
   authScreen.hidden = false;
   modeSelect.value = mode;
@@ -53,6 +93,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
   let mountPromise = null;
 
   async function mountSession(session) {
+    if (passwordRecoveryMode) return;
     const user = session?.user;
     if (!user) {
       mountedUserId = null;
@@ -86,6 +127,71 @@ if (!supabaseUrl || !supabasePublishableKey) {
       showMessage(error?.message || 'Could not open your supplier workspace.', true);
     }
   }
+
+  forgotPasswordButton.addEventListener('click', async () => {
+    const email = document.querySelector('#auth-email').value.trim().toLowerCase();
+    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      showMessage('Enter the email address for your account first.', true);
+      document.querySelector('#auth-email').focus();
+      return;
+    }
+    forgotPasswordButton.disabled = true;
+    showMessage('Requesting a password-reset email…');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      if (error) throw error;
+      showMessage('If an account exists for that address, a password-reset email has been sent. Check your inbox.');
+    } catch (error) {
+      showMessage(error?.message || 'Could not request a password-reset email. Please try again.', true);
+    } finally {
+      forgotPasswordButton.disabled = false;
+    }
+  });
+
+  recoveryBackButton.addEventListener('click', () => {
+    leavePasswordRecovery();
+    showMessage('Sign in with your new password, or request another reset email.');
+  });
+
+  recoveryForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const password = document.querySelector('#auth-new-password').value;
+    const confirmation = document.querySelector('#auth-confirm-password').value;
+    if (password.length < 8) {
+      showMessage('Your new password must contain at least 8 characters.', true);
+      return;
+    }
+    if (password !== confirmation) {
+      showMessage('The password confirmation does not match.', true);
+      return;
+    }
+    if (!passwordRecoveryMode || !recoverySession) {
+      showMessage('Open the password-reset link from your email before saving a new password.', true);
+      return;
+    }
+    recoverySubmitButton.disabled = true;
+    showMessage('Updating your password…');
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      leavePasswordRecovery();
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (data?.session) {
+        showMessage('Password updated. Opening your supplier workspace…');
+        await mountSession(data.session);
+      } else {
+        showMessage('Password updated. Sign in using your new password.');
+      }
+      document.querySelector('#auth-password').value = '';
+    } catch (error) {
+      showMessage(error?.message || 'Could not update your password. Request a new reset email and try again.', true);
+    } finally {
+      recoverySubmitButton.disabled = false;
+    }
+  });
 
   authForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -126,7 +232,11 @@ if (!supabaseUrl || !supabasePublishableKey) {
     else window.location.reload();
   });
 
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      showPasswordRecovery(session);
+      return;
+    }
     // Avoid starting app work in the auth callback; defer it to the next microtask.
     queueMicrotask(() => mountSession(session));
   });
