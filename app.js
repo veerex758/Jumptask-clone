@@ -1,5 +1,6 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
+import { createZipStore } from './src/zip-store.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -266,13 +267,19 @@ window.startProofPortApp = async (supabase, user) => {
         const suggestionHtml=!linkedDoc&&suggestion&&suggestion.score>=28?`<small style="display:block;color:#5866a0;font-size:9px;margin-top:5px">Suggested: ${escapeHtml(suggestion.document.name)} · ${suggestion.score}% heuristic match · ${escapeHtml(suggestion.reason)} <button class="btn small" data-suggest-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}" data-document-id="${suggestion.document.id}">Use suggestion</button></small>`:''; 
         return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid #eff1f5"><div><b style="font-size:11px">${escapeHtml(r.label)}</b>${linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml}</div><select class="field" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select><span class="pill ${status.key}">${status.label}</span></div>`;
       }).join('');
-      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${linked}/${c.requirements.length} linked · ${missing} missing</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
+      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${linked}/${c.requirements.length} linked · ${missing} missing</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
     $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
     $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
-    $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
+    $('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
+    $('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
+      const previous=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
+      try{await downloadSubmissionPack(btn.dataset.downloadPack)}
+      catch(error){toast(`Could not build submission pack: ${error.message}`)}
+      finally{btn.disabled=false;btn.textContent=previous}
+    }));
   }
   function printChecklist(cid){
     const c=state.checklists.find(x=>x.id===cid);if(!c)return;
@@ -283,6 +290,90 @@ window.startProofPortApp = async (supabase, user) => {
     window.addEventListener('afterprint',cleanup,{once:true});
     window.print();setTimeout(cleanup,1500);
   }
+  function archiveName(value){
+    return String(value||'supplier').toLowerCase().replace(/[^a-z0-9._-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,70)||'supplier';
+  }
+  async function downloadSubmissionPack(checklistId){
+    const checklist=state.checklists.find(item=>item.id===checklistId);
+    if(!checklist)throw new Error('The selected checklist is no longer available.');
+    const linked=checklist.requirements.map(requirement=>({
+      requirement,
+      document:state.documents.find(document=>document.id===requirement.documentId)||null
+    }));
+    const uniqueDocuments=[...new Map(linked.filter(item=>item.document).map(item=>[item.document.id,item.document])).values()];
+    const available=uniqueDocuments.filter(document=>document.storagePath);
+    const unavailable=uniqueDocuments.length-available.length;
+    const missing=linked.filter(item=>!item.document).length;
+    const expired=uniqueDocuments.filter(document=>expiryInfo(document).key==='expired').length;
+    const expiring=uniqueDocuments.filter(document=>expiryInfo(document).key==='warn').length;
+    const unknown=uniqueDocuments.filter(document=>expiryInfo(document).key==='unknown').length;
+    if(!available.length)throw new Error('No mapped original files are available to include. Map and upload at least one document first.');
+    if(available.length>50)throw new Error('A checklist pack can include at most 50 original files.');
+    const expectedBytes=available.reduce((sum,document)=>sum+Math.max(0,Number(document.size)||0),0);
+    if(expectedBytes>50*1024*1024)throw new Error('The selected originals exceed the 50 MB pack limit. Download fewer documents at a time.');
+    const summary=[
+      `This pack will include ${available.length} original file(s).`,
+      missing?`${missing} requirement(s) have no linked document.`:null,
+      unavailable?`${unavailable} linked document(s) have no stored original file.`:null,
+      expired?`${expired} included document(s) are marked expired.`:null,
+      expiring?`${expiring} included document(s) are marked as expiring soon.`:null,
+      unknown?`${unknown} included document(s) have no expiry date.`:null,
+      'Files are downloaded using your current workspace access and bundled locally on this device.',
+      'ProofPort does not verify authenticity, legal validity, completeness or buyer acceptance. Review every original before submission.'
+    ].filter(Boolean).join('\n');
+    if(!confirm(summary+'\n\nContinue?'))return;
+
+    const filePaths=new Map();
+    const archiveFiles=[];
+    let downloadedBytes=0;
+    for(let index=0;index<available.length;index+=1){
+      const document=available[index];
+      const {data,error}=await supabase.storage.from(BUCKET).download(document.storagePath);
+      if(error||!data)throw new Error(`${document.name}: private download failed. ${error?.message||''}`.trim());
+      const bytes=new Uint8Array(await data.arrayBuffer());
+      if(bytes.length>10*1024*1024)throw new Error(`${document.name}: the downloaded file exceeds ProofPort's 10 MB per-file limit.`);
+      if(Number(document.size)>0&&bytes.length!==Number(document.size))throw new Error(`${document.name}: downloaded size does not match its saved metadata. The pack was stopped to avoid exporting a potentially incomplete file.`);
+      downloadedBytes+=bytes.length;
+      if(downloadedBytes>50*1024*1024)throw new Error('The downloaded originals exceed the 50 MB pack limit.');
+      const safeName=String(document.name||'document').split(/[\\/]/).pop().replace(/[^a-z0-9._-]+/gi,'-').slice(0,100)||'document';
+      const archivePath=`documents/${String(index+1).padStart(2,'0')}_${safeName}`;
+      filePaths.set(document.id,archivePath);
+      archiveFiles.push({name:archivePath,data:bytes});
+    }
+
+    const csvRows=[
+      ['requirement','status','document_name','category','expiry_date','included_archive_path'],
+      ...linked.map(({requirement,document})=>{
+        const status=requirementStatus(requirement).label;
+        return [requirement.label,status,document?.name||'',document?.category||'',document?.expiryDate||'',document?filePaths.get(document.id)||'Original file unavailable':''];
+      })
+    ];
+    const csv=csvRows.map(row=>row.map(csvCell).join(',')).join('\r\n');
+    const indexText=[
+      'PROOFPORT BUYER SUBMISSION PACK',
+      '',
+      `Buyer: ${checklist.buyer}`,
+      `Opportunity: ${checklist.opportunity}`,
+      `Deadline: ${checklist.deadline||'Not recorded'}`,
+      `Requirements checked: ${checklist.reviewedOn||'Not recorded'}`,
+      `Source / notice: ${checklist.source||'Not recorded'}`,
+      `Generated: ${new Date().toISOString()}`,
+      '',
+      `Original files included: ${available.length}`,
+      `Requirements without a linked document: ${missing}`,
+      `Linked documents without an available stored original: ${unavailable}`,
+      '',
+      'See requirements.csv for the per-requirement status and included file path.',
+      '',
+      'IMPORTANT: All original documents are supplied by the workspace owner or members. ProofPort has not independently authenticated, certified or validated any file. Expiry labels are calculated from dates entered by the supplier. This pack does not establish legal compliance, tender eligibility or buyer acceptance. Check the live buyer notice and review every original before sending.'
+    ].join('\n');
+    archiveFiles.unshift({name:'INDEX.txt',data:indexText});
+    archiveFiles.push({name:'requirements.csv',data:csv});
+    const filename=`${archiveName(checklist.buyer)}-${archiveName(checklist.opportunity)}-submission-pack-${today()}.zip`;
+    download(filename,createZipStore(archiveFiles));
+    toast(`Submission pack downloaded · ${available.length} original file(s) included. Review before sending.`);
+  }
+
   $('#checklist-form').addEventListener('submit',e=>{
     e.preventDefault();const lines=[...new Set($('#c-requirements').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
     if(!lines.length){toast('Add at least one requirement');return}
