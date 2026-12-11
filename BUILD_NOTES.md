@@ -49,7 +49,7 @@ The Supabase project is shared at the database-project level with a separate com
   - tests/proofport_activity_notifications.sql: per-member document event delivery and notification preference opt-out; synthetic users/workspaces/documents were rolled back.
   - tests/paystack_webhook_receipt.sql: signed receipt idempotency, duplicate delivery counts, retry progression, eight-attempt exhaustion and terminal-state preservation; all synthetic webhook rows rolled back.
 - The current Supabase security advisor shows two authenticated SECURITY DEFINER RPC warnings: proofport_create_workspace and proofport_set_requirement_review. Both are authenticated-only, have an empty search_path and perform explicit auth.uid()/workspace-membership validation; retain them as documented exceptions rather than weakening their functionality. Leaked-password protection remains disabled because the connected Supabase plan does not expose the setting.
-- CI is the release gate for dependency vulnerability audit, JavaScript syntax, checklist/domain/ZIP unit tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow. Recheck the current PR run before treating its latest test changes as green.
+- Current PR CI [#48875726880](https://github.com/veerex758/Jumptask-clone/actions/runs/48875726880) passed on `aeccc3ecf1e9a3b07d1bae69585386a71a960f2f`: npm dependency audit, Node syntax and unit/domain tests, Deno webhook type-check, Vite production build, Playwright shell, HTTP-origin smoke and mocked signup-to-business onboarding.
 
 ## Known operational limits
 
