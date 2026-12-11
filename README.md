@@ -1,4 +1,4 @@
-undefined# ProofPort
+# ProofPort
 
 ProofPort is a supplier-owned workspace for Nigerian SMEs and contractors to organise business documents, track expiry dates and prepare for buyer-specific onboarding and procurement requirements.
 
