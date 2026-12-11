@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { extractResponseText } from "./openai-response.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -21,19 +22,6 @@ function defaultPublishableKey() {
   } catch {
     return "";
   }
-}
-
-function extractResponseText(payload: any): string {
-  if (typeof payload?.output_text === "string" && payload.output_text.trim()) {
-    return payload.output_text.trim();
-  }
-  const parts = Array.isArray(payload?.output) ? payload.output : [];
-  return parts.flatMap((item: any) => Array.isArray(item?.content) ? item.content : [])
-    .filter((part: any) => part?.type === "output_text" && typeof part?.text === "string")
-    .map((part: any) => part.text.trim())
-    .filter(Boolean)
-    .join("\n")
-    .trim();
 }
 
 Deno.serve(async (request: Request) => {
