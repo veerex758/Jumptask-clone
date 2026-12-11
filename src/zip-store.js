@@ -127,3 +127,104 @@ export function createZipStore(files, options = {}) {
 
   return new Blob([...localParts, ...centralParts, end], { type: "application/zip" });
 }
+
+
+/**
+ * Read the uncompressed ZIP format emitted by createZipStore.
+ * Rejects encrypted entries, compression, data descriptors and unsafe paths.
+ */
+export async function readZipStore(input, options = {}) {
+  const maxBytes = Number.isSafeInteger(options.maxBytes) ? options.maxBytes : 50 * 1024 * 1024;
+  const maxEntries = Number.isSafeInteger(options.maxEntries) ? options.maxEntries : 64;
+  const source = input instanceof Blob
+    ? new Uint8Array(await input.arrayBuffer())
+    : input instanceof ArrayBuffer
+      ? new Uint8Array(input)
+      : input instanceof Uint8Array
+        ? input
+        : null;
+  if (!source) throw new TypeError("A ZIP Blob, ArrayBuffer or Uint8Array is required.");
+  if (source.length < 22 || source.length > maxBytes + 1024 * 1024) {
+    throw new RangeError("ZIP archive size is outside the supported limit.");
+  }
+
+  const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+  const decodeName = new TextDecoder("utf-8", { fatal: true });
+  const entries = [];
+  const names = new Set();
+  let cursor = 0;
+  let totalBytes = 0;
+
+  while (cursor + 4 <= source.length && view.getUint32(cursor, true) === 0x04034b50) {
+    if (entries.length >= maxEntries) throw new RangeError("ZIP archive contains too many entries.");
+    if (cursor + 30 > source.length) throw new TypeError("ZIP local header is truncated.");
+
+    const flags = view.getUint16(cursor + 6, true);
+    const method = view.getUint16(cursor + 8, true);
+    const checksum = view.getUint32(cursor + 14, true);
+    const compressedSize = view.getUint32(cursor + 18, true);
+    const uncompressedSize = view.getUint32(cursor + 22, true);
+    const nameLength = view.getUint16(cursor + 26, true);
+    const extraLength = view.getUint16(cursor + 28, true);
+
+    if ((flags & 0x0001) !== 0 || (flags & 0x0008) !== 0 || method !== 0) {
+      throw new TypeError("Only unencrypted ZIP STORE entries without data descriptors are supported.");
+    }
+    if (compressedSize !== uncompressedSize) throw new TypeError("ZIP entry size metadata is inconsistent.");
+
+    const nameStart = cursor + 30;
+    const dataStart = nameStart + nameLength + extraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > source.length || dataStart < nameStart) throw new TypeError("ZIP entry data is truncated.");
+
+    let name;
+    try {
+      name = decodeName.decode(source.subarray(nameStart, nameStart + nameLength));
+    } catch {
+      throw new TypeError("ZIP entry name is not valid UTF-8.");
+    }
+    safeEntryName(name);
+    if (names.has(name)) throw new TypeError(`Duplicate ZIP entry name: ${name}`);
+    names.add(name);
+
+    totalBytes += uncompressedSize;
+    if (totalBytes > maxBytes) throw new RangeError("ZIP uncompressed data exceeds the supported limit.");
+    const data = source.slice(dataStart, dataEnd);
+    if (crc32(data) !== checksum) throw new TypeError(`ZIP checksum failed for ${name}.`);
+    entries.push({ name, data });
+    cursor = dataEnd;
+  }
+
+  if (entries.length === 0 || cursor + 4 > source.length || view.getUint32(cursor, true) !== 0x02014b50) {
+    throw new TypeError("ZIP central directory is missing or invalid.");
+  }
+
+  let centralCount = 0;
+  let centralCursor = cursor;
+  while (centralCursor + 4 <= source.length && view.getUint32(centralCursor, true) === 0x02014b50) {
+    if (centralCursor + 46 > source.length) throw new TypeError("ZIP central directory entry is truncated.");
+    const nameLength = view.getUint16(centralCursor + 28, true);
+    const extraLength = view.getUint16(centralCursor + 30, true);
+    const commentLength = view.getUint16(centralCursor + 32, true);
+    const end = centralCursor + 46 + nameLength + extraLength + commentLength;
+    if (end > source.length) throw new TypeError("ZIP central directory entry is truncated.");
+    centralCount += 1;
+    centralCursor = end;
+  }
+
+  if (centralCursor + 22 > source.length || view.getUint32(centralCursor, true) !== 0x06054b50) {
+    throw new TypeError("ZIP end-of-central-directory record is missing.");
+  }
+  const endRecord = centralCursor;
+  const recordedCount = view.getUint16(endRecord + 10, true);
+  const centralSize = view.getUint32(endRecord + 12, true);
+  const centralOffset = view.getUint32(endRecord + 16, true);
+  const commentLength = view.getUint16(endRecord + 20, true);
+  if (recordedCount !== entries.length || centralCount !== entries.length ||
+      centralOffset !== cursor || centralOffset + centralSize !== endRecord ||
+      endRecord + 22 + commentLength !== source.length) {
+    throw new TypeError("ZIP directory metadata does not match its entries.");
+  }
+
+  return entries;
+}
