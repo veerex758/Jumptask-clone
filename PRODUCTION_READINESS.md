@@ -77,7 +77,7 @@ Statuses refer to the implementation and evidence available in the repository/co
 
 ## Database changes in this delivery
 
-Migration `20261211205636_proofport_document_fingerprint_uniqueness` adds a nullable `content_sha256` column to `public.documents`, a lowercase SHA-256 format check, and a partial unique index on `(workspace_id, content_sha256)`. Existing files remain unhashed until inspected; the migration did not read, download or change stored document bytes. The application persists fingerprints during same-size duplicate checks, while the unique index protects concurrent uploads. Separate workspaces may store the same file.
+Migration `20261211205700_proofport_document_fingerprint_uniqueness` adds a nullable `content_sha256` column to `public.documents`, a lowercase SHA-256 format check, and a partial unique index on `(workspace_id, content_sha256)`. Existing files remain unhashed until inspected; the migration did not read, download or change stored document bytes. The application persists fingerprints during same-size duplicate checks, while the unique index protects concurrent uploads. Separate workspaces may store the same file.
 
 Migration `20261211210012_proofport_workspace_activity_notifications` adds the event inbox fields, workspace activity trigger, per-user `proofport_notification_preferences` and preference-aware expiry worker. The test `tests/proofport_activity_notifications.sql` verified a subscribed member receives events, an opted-out member does not, and opting out stops new events. The entire synthetic Auth/workspace/document setup was rolled back.
 
