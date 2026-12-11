@@ -28,7 +28,44 @@ values (
  'Synthetic registration evidence',1,true
 );
 
--- Owner records a reasoned match through the secured RPC.
+-- Owner cannot mark Matched until a document belonging to this workspace is linked.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','91919191-9191-4919-8919-919191919191',true);
+select set_config('request.jwt.claims','{"sub":"91919191-9191-4919-8919-919191919191","role":"authenticated"}',true);
+do $
+begin
+  begin
+    perform public.proofport_set_requirement_review(
+      current_setting('proofport.review.workspace_a')::uuid,
+      current_setting('proofport.review.requirement_id'),
+      'Matched','Checked against synthetic buyer clause 4.'
+    );
+    raise exception 'Matched without a linked document unexpectedly succeeded';
+  exception when others then
+    if sqlerrm = 'Matched without a linked document unexpectedly succeeded' then raise; end if;
+    if sqlerrm not ilike '%document must be linked%' then raise; end if;
+  end;
+end $;
+reset role;
+
+insert into public.documents(
+  id,workspace_id,name,size_bytes,mime_type,category,issuer,issue_date,expiry_date,note,storage_path
+) values (
+  'review-flow-document-a',
+  current_setting('proofport.review.workspace_a')::uuid,
+  'Synthetic registration certificate.pdf',128,'application/pdf',
+  'Business registration','Synthetic issuer',current_date,current_date+365,
+  'Synthetic document for the requirement review integration test',
+  current_setting('proofport.review.workspace_a')||'/review-flow-document-a/Synthetic-registration-certificate.pdf'
+);
+insert into public.checklist_requirement_documents(workspace_id,requirement_id,document_id)
+values (
+  current_setting('proofport.review.workspace_a')::uuid,
+  current_setting('proofport.review.requirement_id'),
+  'review-flow-document-a'
+);
+
+-- A linked, non-expired workspace document permits the reasoned review.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','91919191-9191-4919-8919-919191919191',true);
 select set_config('request.jwt.claims','{"sub":"91919191-9191-4919-8919-919191919191","role":"authenticated"}',true);
