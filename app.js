@@ -273,8 +273,8 @@ window.startProofPortApp = async (supabase, user) => {
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
     $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
     $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
-    $('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
-    $('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
+    $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
+    $$('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
       const previous=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
       try{await downloadSubmissionPack(btn.dataset.downloadPack)}
       catch(error){toast(`Could not build submission pack: ${error.message}`)}
