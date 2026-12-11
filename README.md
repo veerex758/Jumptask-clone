@@ -129,7 +129,7 @@ The Notifications workspace includes a month-by-month calendar built from the ex
 - Owners can create additional workspaces and switch between businesses. Workspace roles are enforced by PostgreSQL RLS.
 - Browser/API users cannot directly insert, update or delete `workspace_members`; self-membership reads are tenant-scoped. Signup/workspace creation use restricted SECURITY DEFINER routines. Owners/admins manage colleagues through the JWT-verified proofport-manage-members Edge Function. It lists members, adds an existing account or sends a Supabase Auth invitation, changes roles and removes workspace access. Only the owner can appoint another admin; an admin cannot change the owner or another admin.
 - Document replacements are stored at a new private Storage object path. PostgreSQL records immutable version history; old versions can be downloaded or restored as a new current version. Deleting a document deletes its stored versions.
-- The daily pg_cron worker queues document-expiry jobs and writes per-member in-app notifications. Jobs are idempotent, use FOR UPDATE SKIP LOCKED, retry with exponential backoff and dead-letter after five attempts. Email and WhatsApp delivery are not enabled.
+- Database triggers create per-member in-app alerts for document uploads/replacements/metadata changes, supplier profile changes, buyer checklists/requirements, evidence mappings/reviews and subscription changes. The daily pg_cron worker continues to queue idempotent 30-day, 7-day and expired-document reminders with FOR UPDATE SKIP LOCKED, exponential retry and a five-attempt terminal failure state. Each user can pause new in-app activity/expiry alerts and retains separate read/dismiss state. Email and WhatsApp delivery are not enabled.
 - Vendor Passports can be issued as immutable database snapshots and permanently revoked by an owner/admin. Each issue has a print action that uses the stored snapshot and shows its passport number and active/revoked status at export time. Revocation marks the ProofPort-issued record; it cannot recall a PDF that someone previously downloaded or printed.
 - Buyer checklists retain their source/review date, document mappings and heuristic matching. Submission packs include mapped original files plus a requirements index.
 - Full ZIP backup includes supplier profile, activity records, checklists, document metadata and the current original file for each document. Restore merges records and documents into the active workspace and replaces its business profile. Earlier document versions remain in the source workspace and are not included in portable ZIP backups.
@@ -142,12 +142,12 @@ The lifecycle schema is tracked and applied to the connected Supabase project:
 - 20261211154347_proofport_lifecycle_hardening.sql
 - 20261211155020_proofport_lifecycle_worker_access.sql
 
-The migration set adds private version history, immutable Vendor Passport snapshots, a durable notification queue/inbox, foreign-key indexes, and server-role-only access to the private worker schema. It does not change any commerce_* table.
+The migration set adds private version history, immutable Vendor Passport snapshots, the expiry queue/inbox, workspace activity notification triggers/preferences, checklist completion controls, Paystack receipt/retry metadata, workspace-scoped document fingerprint uniqueness, foreign-key indexes and server-role-only worker access. No commerce_* table or function was changed.
 
 ### Operational configuration and limits
 
 - New-account team invitations use Supabase Auth email delivery. Configure SMTP/email delivery and an allowed invite redirect URL. The optional Edge Function secret PROOFPORT_INVITE_REDIRECT_URL can hold the approved redirect URL; never place a service-role key in the browser.
-- Enable Supabase Auth leaked-password protection before inviting external pilot users. The current Supabase advisor reports it is disabled.
+- Supabase Auth leaked-password protection remains disabled because this setting is unavailable on the currently connected plan. Do not represent it as enabled; reconsider only after a plan change is approved.
 - The scheduled worker creates in-app alerts only. Do not claim email or WhatsApp delivery until a provider is explicitly configured and tested.
 - Malware scanning/content disarm is not included in this pilot build. Do not accept highly sensitive source files until upload scanning, retention policy and an independent security review are complete.
 
