@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { extractResponseText } from "./openai-response.ts";
+import { extractGroqResponseText } from "./groq-response.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,10 +48,10 @@ Deno.serve(async (request: Request) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || (() => {
     try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { return ""; }
   })();
-  const openAiKey = Deno.env.get("OPENAI_API_KEY");
-  const model = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
+  const groqKey = Deno.env.get("GROQ_API_KEY");
+  const model = Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b";
   if (!supabaseUrl || !publishableKey || !serviceKey) return json({ error: "Supabase function configuration is incomplete" }, 503);
-  if (!openAiKey) return json({ error: "AI provider is not configured. Add OPENAI_API_KEY as a Supabase Function secret." }, 503);
+  if (!groqKey) return json({ error: "Groq is not configured. Add GROQ_API_KEY in Supabase Edge Function secrets." }, 503);
 
   const supabase = createClient(supabaseUrl, publishableKey, {
     global: { headers: { Authorization: authorization } },
@@ -99,7 +99,7 @@ Deno.serve(async (request: Request) => {
     requirements = data || [];
   }
 
-  // All fields below are supplier-authored metadata, not verified facts or document contents.
+  // Only business profile and document/checklist metadata is sent; file bytes are never sent.
   const context = {
     workspace: workspaceResult.data?.name || "",
     supplierProfile: profileResult.data || {},
@@ -130,16 +130,17 @@ Deno.serve(async (request: Request) => {
     const timeout = setTimeout(() => controller.abort(), 20000);
     let aiResponse: Response;
     try {
-      aiResponse = await fetch("https://api.openai.com/v1/responses", {
+      aiResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         signal: controller.signal,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openAiKey}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey}` },
         body: JSON.stringify({
           model,
-          instructions,
-          input: `Workspace metadata (supplier-authored, unverified):\n${JSON.stringify(context)}\n\nSupplier question:\n${question}`,
-          max_output_tokens: 700,
-          store: false,
+          messages: [
+            { role: "system", content: instructions },
+            { role: "user", content: `Workspace metadata (supplier-authored, unverified):\\n${JSON.stringify(context)}\\n\\nSupplier question:\\n${question}` },
+          ],
+          max_completion_tokens: 900,
         }),
       });
     } finally {
@@ -148,13 +149,13 @@ Deno.serve(async (request: Request) => {
     if (!aiResponse.ok) {
       const status = aiResponse.status;
       return json({ error: status === 401 || status === 403
-        ? "The configured AI credential was rejected. Replace OPENAI_API_KEY in Supabase Function secrets."
-        : "The AI provider did not complete the request. Try again or use built-in guidance mode." }, 502);
+        ? "Groq rejected the configured credential. Replace GROQ_API_KEY in Supabase Function secrets."
+        : "Groq did not complete the request. Try again or use built-in guidance mode." }, 502);
     }
     const payload = await aiResponse.json();
-    const answer = extractResponseText(payload);
+    const answer = extractGroqResponseText(payload);
     if (!answer) return json({ error: "The assistant returned an empty answer" }, 502);
-    return json({ answer, mode: "ai", model });
+    return json({ answer, mode: "ai", provider: "groq", model });
   } catch {
     return json({ error: "The assistant is temporarily unavailable. Use built-in guidance mode for now." }, 502);
   }
