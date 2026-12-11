@@ -30,14 +30,19 @@ The Supabase project is shared at the database-project level with a separate com
 
 ## Verification evidence
 
-- Live SQL tests passed inside rollback-only transactions:
+- Live SQL tests passed during this delivery; mutating tests used explicit BEGIN/ROLLBACK and read-only tests made no writes:
   - tests/onboarding_signup_flow.sql: signup trigger, owner workspace, free plan, supplier profile, checklist/requirements and cross-tenant isolation.
   - tests/rls_isolation.sql: tenant data and Storage reads, viewer own-profile read, viewer write rejection.
   - tests/proofport_portfolio_isolation.sql: consultant multi-workspace access and tenant visibility.
-  - tests/security_storage_policies.sql: private bucket, MIME/size restrictions, role-scoped storage policies, subscription/payment/AI guardrails.
+  - tests/security_storage_policies.sql: private bucket, MIME/size restrictions, role-scoped Storage policies, subscription/payment/AI guardrails.
   - tests/proofport_lifecycle.sql: v1→v2 history, Vendor Passport revocation, cross-tenant passport/version isolation, notification job access denial and actual in-app expiry alert creation.
+  - tests/proofport_requirement_review_flow.sql: human review guard, expired evidence rejection, cross-tenant denial and immutable review history.
+  - tests/proofport_billing_grants.sql and tests/paystack_finalize_transaction.sql: least-privilege billing grants and atomic/idempotent test finalisation; no external payment or real charge.
+  - tests/ai_usage_quota.sql: atomic quota enforcement.
+  - tests/proofport_membership_security.sql: membership and create-workspace permission boundaries.
+  - tests/proofport_checklist_completion_rules.sql: new completion-rule defaults, valid persistence and check-constraint rejection; all synthetic rows rolled back.
 - The current Supabase security advisor shows two authenticated SECURITY DEFINER RPC warnings: proofport_create_workspace and proofport_set_requirement_review. Both are authenticated-only, have an empty search_path and perform explicit auth.uid()/workspace-membership validation; retain them as documented exceptions rather than weakening their functionality. Leaked-password protection remains disabled because the connected Supabase plan does not expose the setting.
-- CI is the release gate for JavaScript syntax, checklist/domain/ZIP unit tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow. The checklist-completion branch's latest successful CI run is 48870877143.
+- CI is the release gate for dependency vulnerability audit, JavaScript syntax, checklist/domain/ZIP unit tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow. Recheck the current PR run before treating its latest test changes as green.
 
 ## Known operational limits
 
