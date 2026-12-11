@@ -1,4 +1,4 @@
-# ProofPort
+undefined# ProofPort
 
 ProofPort is a supplier-owned workspace for Nigerian SMEs and contractors to organise business documents, track expiry dates and prepare for buyer-specific onboarding and procurement requirements.
 
@@ -51,7 +51,7 @@ npm run test:origin
 
 - The `proofport-documents` bucket is private. The app creates short-lived signed download URLs only after the signed-in user can read the matching object under RLS.
 - The current upload validation allows PDF, JPEG, PNG, DOCX, XLSX and CSV files up to 10 MB. Malware scanning and content disarm/reconstruction are not implemented.
-- The procurement assistant Edge Function is deployed with JWT verification enabled. It returns a configuration response until `OPENAI_API_KEY` is configured as a server-side Supabase Function secret; the browser falls back to rule-based guidance. No file contents are provided to the assistant.
+- The procurement assistant Edge Function is deployed with JWT verification enabled. It returns a configuration response until `GROQ_API_KEY` is configured as a server-side Supabase Function secret; the browser falls back to rule-based guidance. No file contents are provided to the assistant.
 - `proofport_subscriptions` is a plan/status metadata foundation. No payment provider, checkout, recurring charge, webhook, invoices or cancellation flow is live. Clients have read-only access to subscription metadata.
 - Authentication and workspace RLS are implemented, but independent application security review, abuse/rate-limit controls, operational monitoring, retention/deletion policy and recovery drills remain release gates.
 - JSON export currently contains supplier metadata only; original document files are not included. Self-service restore is intentionally disabled until a secure restore workflow exists.
@@ -66,7 +66,7 @@ The 1 January 2027 target is a controlled pilot target only. Production remains 
 
 ## 0.6.0 provider configuration and checkout verification
 
-The current branch contains a Paystack server integration scaffold and is deliberately fail-closed while credentials or approved prices are absent.
+The current branch uses Groq as the active AI provider and contains a Paystack server integration scaffold and is deliberately fail-closed while credentials or approved prices are absent.
 
 ### Configure Supabase Edge Function secrets
 
@@ -74,7 +74,7 @@ In the Supabase Dashboard for the ProofPort project, open **Edge Functions → S
 
 | Secret | Purpose |
 |---|---|
-| `OPENAI_API_KEY` | Enables real Responses API answers in the procurement assistant. |
+| `GROQ_API_KEY` | Enables real Groq chat-completion answers in the procurement assistant. |\n| `GROQ_MODEL` | Optional Groq model ID; defaults to `openai/gpt-oss-120b` hosted by Groq. |
 | `PAYSTACK_SECRET_KEY` | Paystack server API key. Start with a test key (`sk_test_...`). |
 | `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret (`whsec_...`). |
 | `PAYSTACK_MODE` | Set to `test` for the first integration pass. |
