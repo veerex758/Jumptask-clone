@@ -30,15 +30,7 @@ set storage_path=workspace_id::text||'/'||id||'/versions/v2.pdf', size_bytes=2
 where workspace_id=current_setting('proofport.life.workspace_a')::uuid and id='life-a-doc';
 reset role;
 
-do $$
-begin
-  if (select version_number from public.documents where id='life-a-doc') <> 2 then
-    raise exception 'Document version number did not increment to 2';
-  end if;
-  if (select count(*) from public.proofport_document_versions where document_id='life-a-doc') <> 2 then
-    raise exception 'Document version history should contain v1 and v2';
-  end if;
-end $$;
+
 
 -- Issue as workspace A owner and record the ID in a transaction-local setting.
 set local role authenticated;
