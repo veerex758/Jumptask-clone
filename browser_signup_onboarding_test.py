@@ -23,6 +23,7 @@ WORKSPACE_ID="34343434-3434-4434-8434-343434343434"
 created_profiles=[]
 requests_seen=[]
 membership_actions=[]
+issued_passports=[]
 team_members=[{
   "user_id":USER_ID,"role":"owner","created_at":"2026-12-11T12:00:00Z",
   "email":"onboarding@example.invalid","display_name":"Onboarding Supplier","is_owner":True
@@ -96,6 +97,9 @@ def supabase_route(route):
     if path.startswith("/storage/v1/object/") and method=="GET":
         route.fulfill(status=200,content_type="application/pdf",body=DOCUMENT_BYTES,headers={"Cache-Control":"private, max-age=60"})
         return
+    if path.startswith("/storage/v1/object/") and method in ("POST","PUT"):
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({"Key":path.removeprefix("/storage/v1/object/")}))
+        return
     if path.startswith("/rest/v1/"):
         table=path.split("?",1)[0].removeprefix("/rest/v1/")
         if method=="GET":
@@ -114,7 +118,8 @@ def supabase_route(route):
                 "issue_date":"2026-01-01","expiry_date":"2027-06-30","note":"","storage_path":WORKSPACE_ID+"/doc-proofport-test/CAC-certificate.pdf",
                 "created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"
               }],"activity_records":[],
-              "procurement_checklists":[],"procurement_requirements":[],"checklist_requirement_documents":[]
+              "procurement_checklists":[],"procurement_requirements":[],"checklist_requirement_documents":[],
+              "proofport_document_versions":[],"proofport_notifications":[],"proofport_vendor_passports":issued_passports
             }.get(table,[])
             route.fulfill(status=200,content_type="application/json",body=json.dumps(rows))
             return
@@ -122,6 +127,20 @@ def supabase_route(route):
             payload=json.loads(request.post_data or "{}")
             created_profiles.extend(payload if isinstance(payload,list) else [payload])
             route.fulfill(status=201,headers={"Content-Type":"application/json"},body="[]")
+            return
+        if table=="proofport_vendor_passports" and method=="POST":
+            payload=json.loads(request.post_data or "{}")
+            passport={"id":"64646464-6464-4464-8464-646464646464","passport_number":"PP-TEST-646464646464","workspace_id":WORKSPACE_ID,"status":"active","issued_at":"2026-12-11T12:45:00Z","revoked_at":None,"revoke_reason":"","snapshot":payload.get("snapshot",{})}
+            issued_passports.append(passport)
+            route.fulfill(status=201,content_type="application/json",body=json.dumps(passport))
+            return
+        if table=="proofport_vendor_passports" and method=="PATCH":
+            payload=json.loads(request.post_data or "{}")
+            for passport in issued_passports:
+                if passport["id"] in path:
+                    passport.update(payload)
+                    break
+            route.fulfill(status=200,content_type="application/json",body=json.dumps(passport))
             return
         if method=="DELETE":
             route.fulfill(status=204,body="")
@@ -204,6 +223,16 @@ try:
         assert any(item.get("action")=="update_role" for item in membership_actions)
         assert any(item.get("action")=="remove" for item in membership_actions)
 
+        # Issue and permanently revoke a persisted Vendor Passport snapshot.
+        page.on("dialog",lambda dialog:dialog.accept())
+        page.locator(".nav button[data-page='passport']").click()
+        page.locator("#issue-passport").click()
+        page.get_by_text("PP-TEST-646464646464").wait_for(state="visible",timeout=15000)
+        assert issued_passports and issued_passports[0]["status"]=="active"
+        page.locator("[data-revoke-passport]").click()
+        page.get_by_text("Revoked",exact=True).wait_for(state="visible",timeout=15000)
+        assert issued_passports[0]["status"]=="revoked"
+
         # Exercise the new buyer-specific ZIP export using one private source file
         # mapped to two requirements. The export must include the file only once.
         page.locator(".nav button[data-page='checklists']").click()
@@ -237,12 +266,31 @@ try:
             assert len(rows)==3, rows
             assert rows[1].split(",")[-1]==rows[2].split(",")[-1], "Both requirements should point to the same included original"
 
+        # Export and restore a full ZIP backup that contains the current original PDF.
+        page.locator(".nav button[data-page='settings']").click()
+        with page.expect_download(timeout=20000) as backup_download:
+            page.locator("#backup-export").click()
+        backup_path=tempfile.NamedTemporaryFile(suffix=".zip",delete=False).name
+        backup_download.value.save_as(backup_path)
+        with zipfile.ZipFile(backup_path) as backup:
+            backup_names=backup.namelist()
+            assert "backup.json" in backup_names,backup_names
+            metadata=json.loads(backup.read("backup.json"))
+            assert metadata["format"]=="proofport-full-backup-v1"
+            original_path=metadata["documents"][0]["archivePath"]
+            assert backup.read(original_path)==DOCUMENT_BYTES
+        page.locator("#backup-restore-file").set_input_files(backup_path)
+        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=20000)
+
         assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
+        assert any(method=="POST" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
         assert any(path.startswith("/auth/v1/signup") for _,path in requests_seen)
+        assert any(item.get("action")=="list" for item in membership_actions)
+        assert any(method=="POST" and "/proofport_vendor_passports" in path for method,path in requests_seen)
         assert any(path.startswith("/functions/v1/proofport-manage-members") for _,path in requests_seen)
         assert any(method=="GET" and path.startswith("/rest/v1/workspace_members") for method,path in requests_seen)
         assert not errors,errors
-        print("PASS signup-to-first-business browser flow and buyer submission ZIP export: private download, original-byte preservation, requirement index and document deduplication")
+        print("PASS signup, workspace membership, profile save, procurement pack export, Vendor Passport issue/revoke, and full ZIP backup/restore")
         browser.close()
 finally:
     process.terminate()
