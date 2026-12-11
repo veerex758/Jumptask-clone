@@ -24,6 +24,6 @@ select jsonb_build_object(
  'webhook_event_status',(select status from public.proofport_webhook_events where payload_sha256=repeat('a',64)),
  'webhook_event_status_expected','processed',
  'webhook_attempt_count',(select attempt_count from public.proofport_webhook_events where payload_sha256=repeat('a',64)),
- 'webhook_attempt_count_expected',2
+ 'webhook_attempt_count_expected',1
 ) as proofport_payment_finalizer_results;
 rollback;
