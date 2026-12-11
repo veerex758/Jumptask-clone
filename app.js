@@ -382,11 +382,34 @@ window.startProofPortApp = async (supabase, user) => {
         const linkedMarkup=linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml;
         return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:13px 0;border-top:1px solid #eff1f5"><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:11px">${escapeHtml(r.label)}</b><span class="pill ${r.isMandatory===false?'self':'warn'}">${r.isMandatory===false?'Optional':'Mandatory'}</span><span class="pill ${status.key}">${escapeHtml(status.label)}</span></div><small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(status.reason)}</small>${r.validityRule?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Validity rule: '+escapeHtml(r.validityRule)+'</small>':''}${r.additionalConditions?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Buyer conditions: '+escapeHtml(r.additionalConditions)+'</small>':''}${linkedMarkup}${reviewHistory}</div><div><select class="field" style="width:100%" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select></div><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:7px;align-items:center"><select class="field" data-review-status>${reviewStatusOptions}</select><input class="field" data-review-reason minlength="6" maxlength="1000" placeholder="Reviewer reason (6–1000 characters)" value="${escapeHtml(r.manualOverrideReason||'')}"/><button class="btn small" data-save-requirement-review data-checklist-id="${c.id}" data-requirement-id="${r.id}">Save review</button></div></div>`;
       }).join('');
-      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${linked}/${c.requirements.length} linked · ${missing} missing</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
+      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div><div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
-    $$('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
+    $('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
+    $('[data-save-requirement-review]').forEach(btn=>btn.addEventListener('click',async()=>{
+      const checklist=state.checklists.find(item=>item.id===btn.dataset.checklistId);
+      const requirement=checklist?.requirements.find(item=>item.id===btn.dataset.requirementId);
+      const row=btn.closest('.requirement-row');
+      const selectedStatus=row?.querySelector('[data-review-status]')?.value||null;
+      const reason=row?.querySelector('[data-review-reason]')?.value.trim()||'';
+      if(!requirement||reason.length<6){toast('Enter a review reason of at least 6 characters.');return}
+      btn.disabled=true;
+      try{
+        const {data,error}=await supabase.rpc('proofport_set_requirement_review',{
+          p_workspace_id:workspaceId,p_requirement_id:requirement.id,p_status:selectedStatus,p_reason:reason
+        });
+        if(error)throw error;
+        requirement.manualOverrideStatus=data?.status||null;
+        requirement.manualOverrideReason=data?.status?data.reason:'';
+        requirement.manualReviewedAt=data?.reviewed_at||null;
+        requirement.reviewHistory=[{previous_status:data?.previous_status||null,new_status:data?.status||null,reason,created_at:data?.reviewed_at||new Date().toISOString()},...(requirement.reviewHistory||[])];
+        renderChecklists();
+        toast(data?.status?'Requirement review saved to its audit history.':'Manual review cleared and audit event recorded.');
+      }catch(error){toast('Could not save requirement review: '+error.message)}
+      finally{btn.disabled=false}
+    }));
+
     $$('[data-delete-checklist]').forEach(btn=>btn.addEventListener('click',()=>{if(!confirm('Delete this buyer checklist? Your original documents remain in the vault.'))return;state.checklists=state.checklists.filter(x=>x.id!==btn.dataset.deleteChecklist);save();toast('Saving checklist deletion…')}));
     $$('[data-print-checklist]').forEach(btn=>btn.addEventListener('click',()=>printChecklist(btn.dataset.printChecklist)));
     $$('[data-download-pack]').forEach(btn=>btn.addEventListener('click',async()=>{
