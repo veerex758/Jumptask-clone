@@ -66,7 +66,7 @@ The 1 January 2027 target is a controlled pilot target only. Production remains 
 
 ## 0.6.0 provider configuration and checkout verification
 
-The current branch uses Groq as the active AI provider and contains a Paystack server integration scaffold and is deliberately fail-closed while credentials or approved prices are absent.
+The current branch uses Groq as the active AI provider; the OpenAI API integration is on hold and receives no requests. Paystack checkout remains deliberately fail-closed while credentials or approved prices are absent.
 
 ### Configure Supabase Edge Function secrets
 
@@ -74,7 +74,8 @@ In the Supabase Dashboard for the ProofPort project, open **Edge Functions → S
 
 | Secret | Purpose |
 |---|---|
-| `GROQ_API_KEY` | Enables real Groq chat-completion answers in the procurement assistant. |\n| `GROQ_MODEL` | Optional Groq model ID; defaults to `openai/gpt-oss-120b` hosted by Groq. |
+| `GROQ_API_KEY` | Enables real Groq chat-completion answers in the procurement assistant. |
+| `GROQ_MODEL` | Optional Groq model ID; defaults to `openai/gpt-oss-120b` hosted by Groq. |
 | `PAYSTACK_SECRET_KEY` | Paystack server API key. Start with a test key (`sk_test_...`). |
 | `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret (`whsec_...`). |
 | `PAYSTACK_MODE` | Set to `test` for the first integration pass. |
