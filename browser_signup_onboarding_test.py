@@ -321,17 +321,48 @@ try:
         page.locator(".nav button[data-page='checklists']").click()
         page.locator("#c-buyer").fill("Northstar Buyer")
         page.locator("#c-opportunity").fill("2027 supplier prequalification")
+        page.locator("#c-description").fill("Synthetic buyer checklist used for ProofPort procurement readiness testing.")
         page.locator("#c-source").fill("https://buyer.example.invalid/supplier-notice")
         page.locator("#c-reviewed").fill("2026-12-11")
-        page.locator("#c-requirements").fill("CAC registration evidence\nCompany registration proof")
+        page.locator("#c-validity-rule").fill("Valid through the buyer's closing date.")
+        page.locator("#c-additional-conditions").fill("Must be issued by the relevant authority.")
+        page.locator("#c-requirements").fill("CAC registration evidence\nCompany registration proof\n[Optional] Marketing brochure")
         page.locator("#checklist-form button[type='submit']").click()
-        page.wait_for_function("document.querySelectorAll('[data-map-requirement]').length === 2",timeout=15000)
+        page.wait_for_function("document.querySelectorAll('[data-map-requirement]').length === 3",timeout=15000)
         for selector in page.locator("[data-map-requirement]").all():
             selector.select_option(uploaded_document_id)
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
+        checklist_rows=page.locator(".requirement-row")
+        assert checklist_rows.count()==3
+        assert "Mandatory" in checklist_rows.nth(0).inner_text()
+        assert "Optional" in checklist_rows.nth(2).inner_text()
+        assert "Needs manual review" in checklist_rows.nth(0).inner_text()
+
+        # Record a reasoned manual match through the secured workspace RPC.
+        first_requirement=checklist_rows.nth(0)
+        first_requirement.locator("[data-review-status]").select_option("Matched")
+        first_requirement.locator("[data-review-reason]").fill("Checked against synthetic buyer clause 4.")
+        first_requirement.locator("[data-save-requirement-review]").click()
+        page.wait_for_function("document.querySelector('.requirement-row')?.innerText.includes('Matched')",timeout=15000)
+        assert review_actions and review_actions[-1].get("p_status")=="Matched"
+        assert review_actions[-1].get("p_reason")=="Checked against synthetic buyer clause 4."
+
+        # Edit status and opportunity, then duplicate without copying evidence/reviews.
+        page.locator("[data-edit-checklist]").first.click()
+        page.locator("#c-opportunity").fill("2027 supplier prequalification (revised)")
+        page.locator("#c-status").select_option("in_review")
+        page.locator("#checklist-form button[type='submit']").click()
+        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
+        assert page.locator("[data-edit-checklist]").count()==1
+
+        page.locator("[data-duplicate-checklist]").first.click()
+        page.wait_for_function("document.querySelectorAll('[data-duplicate-checklist]').length === 2",timeout=15000)
+        page.wait_for_function("document.querySelectorAll('[data-map-requirement]').length === 6",timeout=15000)
+        assert "Matched" in page.locator(".requirement-row").nth(0).inner_text()
+        assert "Missing" in page.locator(".requirement-row").nth(3).inner_text(), "A duplicate must not inherit linked evidence or prior review"
 
         with page.expect_download(timeout=20000) as download_info:
-            page.locator("[data-download-pack]").click()
+            page.locator("[data-download-pack]").first.click()
         download=download_info.value
         archive_path=tempfile.NamedTemporaryFile(suffix=".zip",delete=False).name
         download.save_as(archive_path)
@@ -345,8 +376,8 @@ try:
             index=archive.read("INDEX.txt").decode("utf-8")
             assert "has not independently authenticated" in index.lower()
             rows=archive.read("requirements.csv").decode("utf-8").splitlines()
-            assert len(rows)==3, rows
-            assert rows[1].split(",")[-1]==rows[2].split(",")[-1], "Both requirements should point to the same included original"
+            assert len(rows)==4, rows
+            assert rows[1].split(",")[-1]==rows[2].split(",")[-1]==rows[3].split(",")[-1], "All three linked requirements should point to the single deduplicated original"
 
         # Export and restore a full ZIP backup that contains the current original PDF.
         page.locator(".nav button[data-page='settings']").click()
