@@ -345,13 +345,17 @@ window.startProofPortApp = async (supabase, user) => {
   async function downloadDoc(did){const d=state.documents.find(x=>x.id===did);if(!d||!d.storagePath){toast('The private file is not available yet');return}const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(d.storagePath,60);if(error){toast(`Could not create private download link: ${error.message}`);return}const a=document.createElement('a');a.href=data.signedUrl;a.download=d.name;a.rel='noopener';a.click()}
   async function removeDoc(did){if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can delete stored files.');return}if(!confirm('Delete this document? The related record will remain but lose its attachment.'))return;await fileDelete(did).catch(()=>{});state.documents=state.documents.filter(x=>x.id!==did);state.records.forEach(r=>{if(r.documentId===did)r.documentId=null});save();toast('Saving document deletion…')}
   function requirementStatus(requirement){
+    if(requirement.manualOverrideStatus){
+      const key=requirement.manualOverrideStatus==='Expired'?'expired':requirement.manualOverrideStatus==='Expiring soon'?'warn':requirement.manualOverrideStatus==='Matched'?'doc':'self';
+      return {key,label:requirement.manualOverrideStatus,reason:'Human review: '+(requirement.manualOverrideReason||'No reason recorded.'),manual:true};
+    }
     const doc=state.documents.find(d=>d.id===requirement.documentId);
-    if(!doc)return {key:'self',label:'Missing'};
+    if(!doc)return {key:'self',label:'Missing',reason:'No business document is linked to this requirement.'};
     const status=expiryInfo(doc);
-    if(status.key==='expired')return {key:'expired',label:'Linked file · expired'};
-    if(status.key==='warn')return {key:'warn',label:'Linked file · expiring soon'};
-    if(status.key==='unknown')return {key:'self',label:'Linked file · expiry unknown'};
-    return {key:'doc',label:'Linked file · review manually'};
+    if(status.key==='expired')return {key:'expired',label:'Expired',reason:'The linked document is expired. Replace it with current evidence.'};
+    if(status.key==='warn')return {key:'warn',label:'Expiring soon',reason:'The linked document is within the ProofPort 30-day expiry warning window.'};
+    if(status.key==='unknown'||!doc.expiryDate)return {key:'self',label:'Insufficient information',reason:'No expiration date is recorded. Confirm validity with the issuer and the buyer.'};
+    return {key:'self',label:'Needs manual review',reason:'A file is linked, but ProofPort has not verified its contents or buyer-specific acceptability.'};
   }
   function renderChecklists(){
     const host=$('#checklist-grid');if(!host)return;
