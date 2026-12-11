@@ -3,7 +3,7 @@ All Supabase calls are mocked; live Auth triggers/RLS are covered by the SQL tes
 No real credentials or users are created by this browser test.
 """
 from __future__ import annotations
-import io, json, os, shutil, socket, subprocess, tempfile, time, urllib.request, zipfile
+import base64, io, json, os, shutil, socket, subprocess, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -29,6 +29,17 @@ team_members=[{
   "email":"onboarding@example.invalid","display_name":"Onboarding Supplier","is_owner":True
 }]
 TEAM_MEMBER_ID="53535353-5353-4353-8353-535353535353"
+
+def base64url_json(value):
+    encoded=base64.urlsafe_b64encode(json.dumps(value,separators=(",",":")).encode()).decode()
+    return encoded.rstrip("=")
+
+RECOVERY_ACCESS_TOKEN=(
+    base64url_json({"alg":"HS256","typ":"JWT"})+"."
+    +base64url_json({"sub":USER_ID,"aud":"authenticated","role":"authenticated","exp":1893456000,"email":"onboarding@example.invalid"})
+    +".test-signature"
+)
+updated_passwords=[]
 
 def wait_for_server(process,timeout=30):
     deadline=time.monotonic()+timeout
@@ -62,6 +73,16 @@ def supabase_route(route):
           "user":{"id":USER_ID,"aud":"authenticated","role":"authenticated","email":body.get("email","onboarding@example.invalid"),
           "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
           "user_metadata":{"full_name":name},"identities":[],"created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"}
+        }))
+        return
+    if path.startswith("/auth/v1/user") and method in ("PUT","PATCH"):
+        payload=json.loads(request.post_data or "{}")
+        if payload.get("password"):
+            updated_passwords.append(payload["password"])
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({
+          "id":USER_ID,"aud":"authenticated","role":"authenticated","email":"onboarding@example.invalid",
+          "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
+          "user_metadata":{"full_name":"Onboarding Supplier"},"identities":[],"updated_at":"2026-12-11T13:00:00Z"
         }))
         return
     if path.startswith("/auth/v1/user") and method=="GET":
@@ -348,6 +369,24 @@ try:
         recovery_page.locator("#auth-mode").select_option("signup")
         assert recovery_page.locator("#auth-forgot-password").is_hidden()
         assert any(method=="POST" and path.startswith("/auth/v1/recover") for method,path in requests_seen)
+        recovery_page.close()
+
+        # Simulate the recovery token redirect and verify that the PASSWORD_RECOVERY
+        # event opens the password form and the new password reaches auth.updateUser.
+        recovery_page=browser.new_page(viewport={"width":390,"height":844})
+        recovery_page.route(f"{SUPABASE_ORIGIN}/**",supabase_route)
+        recovery_url=(
+            f"{BASE_URL}/#access_token={RECOVERY_ACCESS_TOKEN}"
+            "&expires_in=3600&refresh_token=onboarding-recovery-refresh"
+            "&token_type=bearer&type=recovery"
+        )
+        recovery_page.goto(recovery_url,wait_until="networkidle",timeout=30000)
+        recovery_page.locator("#auth-recovery-form").wait_for(state="visible",timeout=15000)
+        recovery_page.locator("#auth-new-password").fill("A-new-safe-password-2026")
+        recovery_page.locator("#auth-confirm-password").fill("A-new-safe-password-2026")
+        recovery_page.locator("#auth-recovery-form button[type='submit']").click()
+        recovery_page.wait_for_function("document.querySelector('#auth-recovery-form')?.hidden === true",timeout=15000)
+        assert updated_passwords==["A-new-safe-password-2026"], updated_passwords
         recovery_page.close()
 
         assert not errors,errors
