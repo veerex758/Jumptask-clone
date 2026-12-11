@@ -142,7 +142,7 @@ The lifecycle schema is tracked and applied to the connected Supabase project:
 - 20261211154347_proofport_lifecycle_hardening.sql
 - 20261211155020_proofport_lifecycle_worker_access.sql
 
-The migration set adds private version history, immutable Vendor Passport snapshots, the expiry queue/inbox, workspace activity notification triggers/preferences, checklist completion controls, Paystack receipt/retry metadata, workspace-scoped document fingerprint uniqueness, foreign-key indexes and server-role-only worker access. No commerce_* table or function was changed.
+The migration set adds private version history, immutable Vendor Passport snapshots, the expiry queue/inbox, workspace activity notification triggers/preferences, checklist completion controls, Paystack receipt/retry metadata, workspace-scoped document fingerprint uniqueness, notification-preference FK indexing, general foreign-key indexes and server-role-only worker access. No commerce_* table or function was changed.
 
 ### Operational configuration and limits
 
