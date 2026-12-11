@@ -25,9 +25,10 @@
 | 20261211154347_proofport_lifecycle_hardening.sql | Explicit client deny for worker queue and indexes on lifecycle FKs |
 | 20261211155020_proofport_lifecycle_worker_access.sql | Service-role schema usage/execute for the private expiry worker |
 | 20261211203749_proofport_checklist_completion_rules.sql | Per-checklist completion target, optional-requirement inclusion and expiring-soon planning policy |
-| 20261211204811_proofport_webhook_receipt_hardening.sql | Durable signed webhook receipt metadata, bounded retry/dead-letter state and idempotent payment finaliser |
-| 20261211205636_proofport_document_fingerprint_uniqueness.sql | Nullable document SHA-256 fingerprints and workspace-scoped unique index |
-| 20261211210012_proofport_workspace_activity_notifications.sql | Workspace activity notifications, per-user in-app preferences, event triggers and expiry-worker preference filtering |
+| 20261211204909_proofport_webhook_receipt_hardening.sql | Durable signed webhook receipt metadata, bounded retry/dead-letter state and idempotent payment finaliser |
+| 20261211205700_proofport_document_fingerprint_uniqueness.sql | Nullable document SHA-256 fingerprints and workspace-scoped unique index |
+| 20261211210048_proofport_workspace_activity_notifications.sql | Workspace activity notifications, per-user in-app preferences, event triggers and expiry-worker preference filtering |
+| 20261211210546_proofport_notification_preferences_user_idx.sql | Index notification preference Auth user foreign key |
 
 The Supabase project is shared at the database-project level with a separate commerce_* model. ProofPort migrations and worker code only modify ProofPort tables, the existing documents table and ProofPort's private storage bucket. No commerce_* tables or functions are included in this lifecycle work.
 
