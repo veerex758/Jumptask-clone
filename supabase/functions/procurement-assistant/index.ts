@@ -138,7 +138,7 @@ Deno.serve(async (request: Request) => {
           model,
           messages: [
             { role: "system", content: instructions },
-            { role: "user", content: `Workspace metadata (supplier-authored, unverified):\\n${JSON.stringify(context)}\\n\\nSupplier question:\\n${question}` },
+            { role: "user", content: `Workspace metadata (supplier-authored, unverified):\n${JSON.stringify(context)}\n\nSupplier question:\n${question}` },
           ],
           max_completion_tokens: 900,
         }),
