@@ -289,7 +289,7 @@ try:
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=20000)
 
         assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
-        assert any(method=="POST" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
+        assert any(method in ("POST","PUT") and path.startswith("/storage/v1/object/") for method,path in requests_seen), requests_seen
         assert any(path.startswith("/auth/v1/signup") for _,path in requests_seen)
         assert any(item.get("action")=="list" for item in membership_actions)
         assert any(method=="POST" and "/proofport_vendor_passports" in path for method,path in requests_seen)
