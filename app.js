@@ -823,8 +823,8 @@ window.startProofPortApp = async (supabase, user) => {
       const roleOptions=(member.is_owner?['owner']:['member','viewer',...(activeRole==='owner'?['admin']:[])]).map(role=>`<option value="${role}" ${member.role===role?'selected':''}>${role}</option>`).join('');
       return `<div class="provenance-row"><span><b>${escapeHtml(member.display_name||member.email||member.user_id)}</b><small style="display:block;color:#77839a;margin-top:3px">${escapeHtml(member.email||'Email not recorded')} · Added ${fmtDate(String(member.created_at).slice(0,10))}</small></span><span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><select class="field" data-member-role="${member.user_id}" ${protectedMember?'disabled':''}>${roleOptions}</select>${protectedMember?'':`<button class="btn small danger" data-remove-member="${member.user_id}">Remove</button>`}</span></div>`;
     }).join(''):'<p>No team members found.</p>';
-    $('[data-member-role]').forEach(control=>control.addEventListener('change',()=>manageWorkspaceMember('update_role',control.dataset.memberRole,control.value).catch(error=>toast(error.message))));
-    $('[data-remove-member]').forEach(button=>button.addEventListener('click',()=>manageWorkspaceMember('remove',button.dataset.removeMember).catch(error=>toast(error.message))));
+    $$('[data-member-role]').forEach(control=>control.addEventListener('change',()=>manageWorkspaceMember('update_role',control.dataset.memberRole,control.value).catch(error=>toast(error.message))));
+    $$('[data-remove-member]').forEach(button=>button.addEventListener('click',()=>manageWorkspaceMember('remove',button.dataset.removeMember).catch(error=>toast(error.message))));
   }
   async function manageWorkspaceMember(action,userId,role){
     if(!['owner','admin'].includes(activeRole))throw new Error('Only workspace owners and admins can manage members.');
