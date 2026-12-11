@@ -229,6 +229,13 @@ try:
         page.locator("#issue-passport").click()
         page.locator("#passport-issuance-list").get_by_text("PP-TEST-646464646464",exact=True).wait_for(state="visible",timeout=15000)
         assert issued_passports and issued_passports[0]["status"]=="active"
+        page.evaluate("window.print=()=>{document.body.dataset.passportPrinted='true'}")
+        page.locator("[data-print-issued-passport]").click()
+        page.wait_for_function("document.body.dataset.passportPrinted === 'true'",timeout=10000)
+        printed=page.locator("#issued-passport-print-sheet").inner_text()
+        assert "PP-TEST-646464646464" in printed
+        assert "Status at export: ACTIVE" in printed
+        page.evaluate("window.dispatchEvent(new Event('afterprint'))")
         page.locator("[data-revoke-passport]").click()
         page.get_by_text("Revoked",exact=True).wait_for(state="visible",timeout=15000)
         assert issued_passports[0]["status"]=="revoked"
