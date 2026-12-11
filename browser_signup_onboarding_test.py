@@ -210,6 +210,7 @@ try:
         assert saved["registration_ref"]=="RC-ONBOARD-2026"
         assert saved["offering"]=="Office stationery and procurement supplies"
 
+        page.on("dialog", lambda dialog: dialog.accept())
         # Verify owner-controlled workspace invitations, role changes and removal.
         page.locator("#team-invite-email").fill("collaborator@example.invalid")
         page.locator("#team-invite-role").select_option("member")
@@ -224,7 +225,6 @@ try:
         assert any(item.get("action")=="remove" for item in membership_actions)
 
         # Issue and permanently revoke a persisted Vendor Passport snapshot.
-        page.on("dialog",lambda dialog:dialog.accept())
         page.locator(".nav button[data-page='passport']").click()
         page.locator("#issue-passport").click()
         page.get_by_text("PP-TEST-646464646464").wait_for(state="visible",timeout=15000)
