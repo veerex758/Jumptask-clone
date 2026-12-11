@@ -3,12 +3,17 @@ All Supabase calls are mocked; live Auth triggers/RLS are covered by the SQL tes
 No real credentials or users are created by this browser test.
 """
 from __future__ import annotations
-import json, os, shutil, subprocess, time, urllib.request
+import json, os, shutil, socket, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parent
-HOST,PORT="127.0.0.1",5174
+HOST="127.0.0.1"
+def available_port():
+    with socket.socket() as sock:
+        sock.bind((HOST,0))
+        return sock.getsockname()[1]
+PORT=available_port()
 BASE_URL=f"http://{HOST}:{PORT}"
 SUPABASE_ORIGIN="https://cszkhqmdfvhvyxfqpcyv.supabase.co"
 USER_ID="12121212-1212-4121-8121-121212121212"
@@ -21,7 +26,8 @@ def wait_for_server(process,timeout=30):
     last_error=None
     while time.monotonic()<deadline:
         if process.poll() is not None:
-            raise RuntimeError("Vite exited before the onboarding test origin became ready")
+            log_file.seek(0)
+            raise RuntimeError("Vite exited before the onboarding test origin became ready:\\n"+log_file.read())
         try:
             with urllib.request.urlopen(BASE_URL,timeout=2) as response:
                 if response.status==200:return
@@ -91,7 +97,8 @@ def supabase_route(route):
 env=os.environ.copy()
 env["VITE_SUPABASE_URL"]=SUPABASE_ORIGIN
 env["VITE_SUPABASE_PUBLISHABLE_KEY"]="sb_publishable_onboarding_browser_test_only"
-process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+log_file=tempfile.TemporaryFile(mode="w+t")
+process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort"],cwd=ROOT,env=env,stdout=log_file,stderr=subprocess.STDOUT,text=True)
 try:
     wait_for_server(process)
     with sync_playwright() as playwright:
