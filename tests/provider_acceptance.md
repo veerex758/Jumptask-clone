@@ -65,3 +65,16 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 - [ ] Enable leaked-password protection in Supabase Auth. Keep real sensitive files out of pilot until malware scanning/content disarm and independent review are completed.
 
 The browser onboarding suite uses mocked Supabase APIs; it is not a substitute for a real signed-in browser run with two real test accounts and test files.
+
+
+## Workspace membership authorization
+
+- [ ] Run tests/proofport_membership_security.sql: authenticated users can read their own membership rows but cannot directly insert, update or delete workspace membership rows.
+- [ ] Confirm proofport_create_workspace can create a second workspace for the signed-in user and grants that user the owner role.
+- [ ] Confirm all member invitations, role changes and removals are performed through the JWT-verified proofport-manage-members Edge Function; never expose service-role credentials in the browser.
+
+## Snapshot printing and destructive workspace controls
+
+- [ ] Print an issued Vendor Passport and confirm the printout uses its stored snapshot, shows its unique Passport number and status at export time, and is marked supplier-generated.
+- [ ] Revoke a Passport and confirm the next printout clearly shows REVOKED. Previously printed or downloaded copies cannot be recalled.
+- [ ] Confirm only owner/admin roles can run the destructive clear-workspace control.
