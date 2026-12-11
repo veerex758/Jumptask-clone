@@ -32,7 +32,7 @@ values (
 set local role authenticated;
 select set_config('request.jwt.claim.sub','91919191-9191-4919-8919-919191919191',true);
 select set_config('request.jwt.claims','{"sub":"91919191-9191-4919-8919-919191919191","role":"authenticated"}',true);
-do $
+do $review_guard$
 begin
   begin
     perform public.proofport_set_requirement_review(
@@ -45,7 +45,7 @@ begin
     if sqlerrm = 'Matched without a linked document unexpectedly succeeded' then raise; end if;
     if sqlerrm not ilike '%document must be linked%' then raise; end if;
   end;
-end $;
+end $review_guard$;
 reset role;
 
 insert into public.documents(
