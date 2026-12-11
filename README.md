@@ -48,6 +48,10 @@ npm run test:origin
 
 `npm run test:smoke` checks the source UI shell at desktop and mobile sizes. `npm run test:origin` starts Vite and tests the actual application module graph over HTTP in Chromium, but uses no real credentials; real Auth, Storage and cross-account workflow E2E still require a secured test account/environment. Do not treat its result as production browser verification.
 
+## Configurable checklist completion
+
+Each buyer checklist can set its own planning target (1–100%), choose whether optional requirements are included in the progress denominator, and choose whether expiring-soon evidence counts toward planning progress. Defaults are deliberately strict: 100%, optional requirements excluded, and expiring-soon evidence not counted. Only an explicit human-reviewed **Matched** item counts by default. These settings do not certify documents, establish tender eligibility, or predict buyer acceptance.
+
 ## Security and pilot limitations
 
 - The `proofport-documents` bucket is private. The app creates short-lived signed download URLs only after the signed-in user can read the matching object under RLS.
