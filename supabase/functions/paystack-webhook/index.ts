@@ -48,8 +48,8 @@ async function retryOrDeadLetter(
   if (error || !data?.status) {
     return json({ error: "The webhook receipt is saved but its retry state could not be updated." }, 503);
   }
-  if (data.status === "failed") {
-    return json({ received: true, dead_letter: true, status: "failed" }, 200);
+  if (isTerminalWebhookStatus(String(data.status))) {
+    return json({ received: true, dead_letter: data.status === "failed", status: data.status }, 200);
   }
   // A non-2xx response asks Paystack to redeliver. The receipt is already durable.
   return json({ error: "Payment verification is temporarily unavailable. Paystack may retry this event." }, 502);
@@ -67,7 +67,7 @@ Deno.serve(async (request: Request) => {
   }
 
   const rawBody = await request.text();
-  if (rawBody.length > 100_000) return json({ error: "Webhook payload is too large" }, 413);
+  if (new TextEncoder().encode(rawBody).byteLength > 100_000) return json({ error: "Webhook payload is too large" }, 413);
   const validSignature = await verifyPaystackWebhookSignature({
     rawBody,
     paystackSignature: request.headers.get("Paystack-Signature") || "",
@@ -130,7 +130,8 @@ Deno.serve(async (request: Request) => {
       return await retryOrDeadLetter(admin, payloadHash, Number(receipt.attempt_count || 1),
         "Paystack has not yet confirmed a successful transaction");
     }
-    if (!Number.isSafeInteger(Number(transaction.id)) || Number(transaction.id) <= 0
+    if (String(transaction.reference || "") !== reference
+        || !Number.isSafeInteger(Number(transaction.id)) || Number(transaction.id) <= 0
         || !Number.isSafeInteger(Number(transaction.amount)) || Number(transaction.amount) <= 0
         || typeof transaction.currency !== "string" || typeof transaction.customer?.email !== "string") {
       await markTerminal(admin, payloadHash, "failed", "Verified transaction is missing required payment fields");
