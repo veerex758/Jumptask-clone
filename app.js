@@ -24,6 +24,7 @@ window.startProofPortApp = async (supabase, user) => {
   let documentVersions=[];
   let notifications=[];
   let passports=[];
+  let teamMembers=[];
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
@@ -177,7 +178,7 @@ window.startProofPortApp = async (supabase, user) => {
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications')refreshNotifications().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications')refreshNotifications().catch(error=>toast(error.message));if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
@@ -224,7 +225,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
-    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderWorkspaceControls();renderBilling();
+    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderWorkspaceControls();renderTeamMembers();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
   async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? The supporting file will remain in the document vault.'))return;state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
@@ -807,6 +808,46 @@ window.startProofPortApp = async (supabase, user) => {
       const control=$(selector);if(control)control.disabled=!canEdit;
     });
   }
+  async function refreshTeamMembers(){
+    if(!['owner','admin'].includes(activeRole)){teamMembers=[];renderTeamMembers();return}
+    const {data,error}=await supabase.functions.invoke('proofport-manage-members',{body:{workspaceId,action:'list'}});
+    if(error||!Array.isArray(data?.members))throw new Error(error?.message||data?.error||'Workspace members could not be loaded');
+    teamMembers=data.members;renderTeamMembers();
+  }
+  function renderTeamMembers(){
+    const host=$('#team-member-list');if(!host)return;
+    if(!['owner','admin'].includes(activeRole)){host.innerHTML='<p class="footer-note">Only workspace owners and admins can view or manage the team roster.</p>';return}
+    host.innerHTML=teamMembers.length?teamMembers.map(member=>{
+      const protectedMember=member.is_owner||(activeRole==='admin'&&member.role==='admin');
+      const roleOptions=['member','viewer',...(activeRole==='owner'?['admin']:[])].map(role=>`<option value="${role}" ${member.role===role?'selected':''}>${role}</option>`).join('');
+      return `<div class="provenance-row"><span><b>${escapeHtml(member.display_name||member.email||member.user_id)}</b><small style="display:block;color:#77839a;margin-top:3px">${escapeHtml(member.email||'Email not recorded')} · Added ${fmtDate(String(member.created_at).slice(0,10))}</small></span><span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><select class="field" data-member-role="${member.user_id}" ${protectedMember?'disabled':''}>${roleOptions}</select>${protectedMember?'':`<button class="btn small danger" data-remove-member="${member.user_id}">Remove</button>`}</span></div>`;
+    }).join(''):'<p>No team members found.</p>';
+    $('[data-member-role]').forEach(control=>control.addEventListener('change',()=>manageWorkspaceMember('update_role',control.dataset.memberRole,control.value)));
+    $('[data-remove-member]').forEach(button=>button.addEventListener('click',()=>manageWorkspaceMember('remove',button.dataset.removeMember)));
+  }
+  async function manageWorkspaceMember(action,userId,role){
+    if(!['owner','admin'].includes(activeRole))throw new Error('Only workspace owners and admins can manage members.');
+    const text=action==='remove'?'Remove this person’s access to the selected workspace?':'Change this member’s workspace role?';
+    if(!confirm(text))return;
+    const {data,error}=await supabase.functions.invoke('proofport-manage-members',{body:{workspaceId,action,userId,role}});
+    if(error||!data?.success)throw new Error(error?.message||data?.error||'Workspace membership update failed');
+    await refreshTeamMembers();toast(action==='remove'?'Workspace access removed.':'Workspace role updated.');
+  }
+  $('#team-invite-form')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can invite members.');return}
+    const email=$('#team-invite-email').value.trim().toLowerCase(),role=$('#team-invite-role').value;
+    if(!email){toast('Enter the member email address.');return}
+    const button=$('#team-invite-submit');button.disabled=true;const previous=button.textContent;button.textContent='Adding…';
+    try{
+      const {data,error}=await supabase.functions.invoke('proofport-manage-members',{body:{workspaceId,action:'invite',email,role}});
+      if(error||!data?.success)throw new Error(error?.message||data?.error||'Member invitation failed');
+      $('#team-invite-email').value='';await refreshTeamMembers();
+      toast(data.invitation_sent?'Invitation email sent. The new member must accept and sign in.':'Existing ProofPort account added to this workspace.');
+    }catch(error){toast(error.message||'Member invitation failed')}
+    finally{button.disabled=false;button.textContent=previous}
+  });
+
   async function refreshNotifications(){
     notifications=await checked(supabase.from('proofport_notifications').select('*')
       .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications');
