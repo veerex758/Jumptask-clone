@@ -73,11 +73,6 @@ with changed as (
   update public.documents set name='FORBIDDEN.pdf' where id='rls-doc-b' returning id
 )
 select set_config('proofport.test.viewer_document_updates',(select count(*)::text from changed),true);
-with changed as (
-  delete from storage.objects where name=current_setting('proofport.test.workspace_b')||'/rls-doc-b/b.pdf' returning id
-)
-select set_config('proofport.test.viewer_storage_deletes',(select count(*)::text from changed),true);
-
 select jsonb_build_object(
   'cross_profiles',current_setting('proofport.test.cross_profiles')::int,
   'cross_documents',current_setting('proofport.test.cross_documents')::int,
@@ -88,10 +83,9 @@ select jsonb_build_object(
   'cross_storage_objects',current_setting('proofport.test.cross_storage_objects')::int,
   'viewer_own_profile_read',current_setting('proofport.test.viewer_own_profile_read')::int,
   'viewer_profile_updates',current_setting('proofport.test.viewer_profile_updates')::int,
-  'viewer_document_updates',current_setting('proofport.test.viewer_document_updates')::int,
-  'viewer_storage_deletes',current_setting('proofport.test.viewer_storage_deletes')::int
+  'viewer_document_updates',current_setting('proofport.test.viewer_document_updates')::int
 ) as proofport_rls_isolation_results;
 
 rollback;
--- Expected: every cross_* and viewer_*_updates/deletes count = 0;
--- viewer_own_profile_read = 1.
+-- Expected: every cross_* count = 0; viewer_own_profile_read = 1;
+-- viewer update counts = 0. Storage delete policy is separately checked in catalog policy metadata.
