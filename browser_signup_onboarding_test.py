@@ -286,7 +286,14 @@ try:
             original_path=metadata["documents"][0]["archivePath"]
             assert backup.read(original_path)==DOCUMENT_BYTES
         page.locator("#backup-restore-file").set_input_files(backup_path)
-        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=20000)
+        try:
+            page.wait_for_function("document.querySelector('#toast')?.textContent.includes('Backup restored')",timeout=15000)
+        except Exception:
+            print("BACKUP RESTORE DEBUG: toast=",page.locator("#toast").inner_text())
+            print("BACKUP RESTORE DEBUG: sync_status=",page.locator("#sync-status").inner_text())
+            print("BACKUP RESTORE DEBUG: storage_requests=",[(method,path) for method,path in requests_seen if path.startswith("/storage/v1/object/")])
+            raise
+        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
 
         assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
         assert any(method in ("POST","PUT") and path.startswith("/storage/v1/object/") for method,path in requests_seen), requests_seen
