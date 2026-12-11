@@ -41,6 +41,7 @@ document.querySelector('#auth-back')?.addEventListener('click', () => { authScre
 
 if (!supabaseUrl || !supabasePublishableKey) {
   showMessage('The application is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the local environment.', true);
+  marketingScreen.hidden = true;
   authScreen.hidden = false;
   appShell.hidden = true;
 } else {

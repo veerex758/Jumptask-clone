@@ -229,6 +229,6 @@ export function buildAssistantResponse(question, profile = {}, documents = [], c
     readiness.actions.slice(0, 5).forEach((action, index) => lines.push(`${index + 1}. ${action}`));
   }
 
-  lines.push('I only analyse the profile, document metadata and checklists saved in this workspace. A category match is a suggestion, not proof that a document satisfies a buyer. I cannot authenticate files or determine legal/tender eligibility.');
+  lines.push('I only analyse the profile, document metadata and checklists saved in this workspace. A category match is a suggestion, not proof that a document satisfies a buyer. ProofPort does not authenticate files or determine legal/tender eligibility.');
   return lines.join('\n');
 }

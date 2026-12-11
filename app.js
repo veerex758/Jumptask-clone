@@ -158,6 +158,7 @@ window.startProofPortApp = async (supabase, user) => {
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
   function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
+  $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
   function documentStats(){
     const statuses=state.documents.map(expiryInfo);
@@ -197,7 +198,7 @@ window.startProofPortApp = async (supabase, user) => {
     if(progress)progress.textContent=`${completed}/3 steps completed · ${completed===3?'Your first supplier setup is complete.':'Complete these steps to build a stronger supplier record.'}`;
     const onboardingHost=$('#onboarding-steps');
     if(onboardingHost)onboardingHost.innerHTML=onboarding.map(([label,done,page],i)=>`<div class="onboarding-step"><b>${done?'✓ ':String(i+1).padStart(2,'0')+' · '}${label}</b><span>${done?'Completed':'Recommended next step'}</span><button class="btn small" data-goto="${page}" style="margin-top:9px">${done?'Review':'Continue'}</button></div>`).join('');
-    $$('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
+
     $('#avatar').textContent=(p.name||'PP').split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
@@ -205,7 +206,7 @@ window.startProofPortApp = async (supabase, user) => {
     renderRecords();renderVault();renderChecklists();renderPassport();renderWorkspaceControls();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
-  async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? This cannot be undone.'))return;if(r.documentId){await fileDelete(r.documentId).catch(()=>{});state.documents=state.documents.filter(d=>d.id!==r.documentId)}state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
+  async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? The supporting file will remain in the document vault.'))return;state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
   function renderVault(){
     const allDocs=[...state.documents].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
     const stats={expired:0,warn:0,unknown:0,current:0};
@@ -407,6 +408,14 @@ window.startProofPortApp = async (supabase, user) => {
     if(notice)notice.hidden=activeRole!=='viewer';
     const createButton=$('#workspace-create');
     if(createButton)createButton.disabled=activeRole==='viewer';
+    const canEdit=activeRole!=='viewer';
+    ['#profile-form','#record-form','#document-form','#checklist-form'].forEach(selector=>{
+      const form=$(selector);if(!form)return;
+      form.querySelectorAll('input,select,textarea,button[type="submit"]').forEach(control=>{control.disabled=!canEdit});
+    });
+    ['#add-record-main','#add-record-page','#vault-upload','#checklist-starter','#passport-edit','#settings-edit'].forEach(selector=>{
+      const control=$(selector);if(control)control.disabled=!canEdit;
+    });
   }
   function renderBilling(){
     const plan=(activePlan.plan_key||'free').toLowerCase();

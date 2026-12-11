@@ -6,13 +6,18 @@ ProofPort is a supplier-owned workspace for Nigerian SMEs and contractors to org
 
 ## Current application foundation
 
-This branch contains the 0.4.0 cloud foundation migrated from the 0.3.2 browser prototype:
+This branch contains the 0.5.0 supplier-readiness update built on the 0.4.0 cloud foundation:
 
 - Email/password sign-up and sign-in with Supabase Auth.
 - A starter workspace and owner membership created when a new Auth user is created.
 - Supplier business profile, operating details and Vendor Passport.
 - Private document vault with issue/expiry dates and signed downloads.
-- Procurement checklists, source/review date and document-to-requirement mapping.
+- Procurement checklists, source/review date, heuristic document suggestions and document-to-requirement mapping.
+- Explainable 0–100 supplier-readiness score based on profile completeness, five core evidence groups, document freshness and buyer-specific checklist mappings. It is an organisation aid, not a tender-eligibility decision.
+- Expanded printable Vendor Passport with evidence register, buyer-preparation summary and provenance disclaimers.
+- Multi-business accounts: workspace selector and owner-only business creation; each business has separate workspace-scoped documents and records.
+- Rule-based procurement guidance plus an authenticated Edge Function scaffold for optional AI answers using workspace metadata only.
+- ProofPort-specific subscription metadata table and plan/status view; payment processing, recurring billing and webhook reconciliation are not connected.
 - Activity records, CSV import/export and metadata-only JSON export.
 - PostgreSQL Row Level Security policies that scope every supplier record by workspace membership; viewers are read-only, editors can create/update, and only owners/admins can delete.
 - A private Storage bucket with workspace-folder access policies, short-lived signed downloads and conservative MIME/size checks.
@@ -28,7 +33,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The Supabase project must first have the migrations in `supabase/migrations/` applied. The `service_role` or Supabase secret key must never be placed in a browser environment variable.
+The Supabase project must first have the migrations in `supabase/migrations/` applied. The 0.5.0 feature branch adds `proofport_subscriptions` and the `proofport_create_workspace` RPC; these are separate from the Commerce platform's `commerce_*` schema. The `service_role` or Supabase secret key must never be placed in a browser environment variable.
 
 ## Checks
 
@@ -46,6 +51,8 @@ npm run test:origin
 
 - The `proofport-documents` bucket is private. The app creates short-lived signed download URLs only after the signed-in user can read the matching object under RLS.
 - The current upload validation allows PDF, JPEG, PNG, DOCX, XLSX and CSV files up to 10 MB. Malware scanning and content disarm/reconstruction are not implemented.
+- The procurement assistant Edge Function is deployed with JWT verification enabled. It returns a configuration response until `OPENAI_API_KEY` is configured as a server-side Supabase Function secret; the browser falls back to rule-based guidance. No file contents are provided to the assistant.
+- `proofport_subscriptions` is a plan/status metadata foundation. No payment provider, checkout, recurring charge, webhook, invoices or cancellation flow is live. Clients have read-only access to subscription metadata.
 - Authentication and workspace RLS are implemented, but independent application security review, abuse/rate-limit controls, operational monitoring, retention/deletion policy and recovery drills remain release gates.
 - JSON export currently contains supplier metadata only; original document files are not included. Self-service restore is intentionally disabled until a secure restore workflow exists.
 - Email confirmation and allowed redirect URLs must be configured for the preview host before inviting users.
