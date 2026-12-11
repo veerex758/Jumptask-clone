@@ -28,6 +28,8 @@ select set_config('proofport.member.delete_granted',
   has_table_privilege('authenticated','public.workspace_members','DELETE')::text,true);
 select set_config('proofport.member.create_workspace_rpc_granted',
   has_function_privilege('authenticated','public.proofport_create_workspace(text)','EXECUTE')::text,true);
+select set_config('proofport.member.created_workspace',
+  public.proofport_create_workspace('Secondary supplier workspace')::text,true);
 reset role;
 
 do $$
@@ -46,6 +48,14 @@ begin
   if not current_setting('proofport.member.create_workspace_rpc_granted')::boolean then
     raise exception 'Authenticated user workspace creation RPC is not executable';
   end if;
+  if not exists (
+    select 1 from public.workspace_members
+    where workspace_id=current_setting('proofport.member.created_workspace')::uuid
+      and user_id='73737373-7373-4737-8737-737373737373'
+      and role='owner'
+  ) then
+    raise exception 'Authenticated owner-scoped workspace creation RPC did not create owner membership';
+  end if;
 end $$;
 
 select jsonb_build_object(
@@ -54,6 +64,7 @@ select jsonb_build_object(
  'direct_insert_granted',current_setting('proofport.member.insert_granted')::boolean,
  'direct_update_granted',current_setting('proofport.member.update_granted')::boolean,
  'direct_delete_granted',current_setting('proofport.member.delete_granted')::boolean,
- 'owner_scoped_create_workspace_rpc_granted',current_setting('proofport.member.create_workspace_rpc_granted')::boolean
+ 'owner_scoped_create_workspace_rpc_granted',current_setting('proofport.member.create_workspace_rpc_granted')::boolean,
+ 'created_workspace_owner_membership',exists(select 1 from public.workspace_members where workspace_id=current_setting('proofport.member.created_workspace')::uuid and user_id='73737373-7373-4737-8737-737373737373' and role='owner')
 ) as proofport_membership_security_results;
 rollback;
