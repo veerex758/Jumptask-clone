@@ -1,4 +1,4 @@
-# ProofPort 0.7.0 — supplier lifecycle and team collaboration
+# ProofPort 0.8 — supplier workflow, backup reliability and checklist completion
 
 ## Architecture
 
@@ -24,6 +24,7 @@
 | 20261211154318_proofport_lifecycle.sql | Document version history, immutable Vendor Passports, notifications and scheduled worker |
 | 20261211154347_proofport_lifecycle_hardening.sql | Explicit client deny for worker queue and indexes on lifecycle FKs |
 | 20261211155020_proofport_lifecycle_worker_access.sql | Service-role schema usage/execute for the private expiry worker |
+| 20261211203749_proofport_checklist_completion_rules.sql | Per-checklist completion target, optional-requirement inclusion and expiring-soon planning policy |
 
 The Supabase project is shared at the database-project level with a separate commerce_* model. ProofPort migrations and worker code only modify ProofPort tables, the existing documents table and ProofPort's private storage bucket. No commerce_* tables or functions are included in this lifecycle work.
 
@@ -35,8 +36,8 @@ The Supabase project is shared at the database-project level with a separate com
   - tests/proofport_portfolio_isolation.sql: consultant multi-workspace access and tenant visibility.
   - tests/security_storage_policies.sql: private bucket, MIME/size restrictions, role-scoped storage policies, subscription/payment/AI guardrails.
   - tests/proofport_lifecycle.sql: v1→v2 history, Vendor Passport revocation, cross-tenant passport/version isolation, notification job access denial and actual in-app expiry alert creation.
-- The Supabase security advisor reports no lifecycle RLS-without-policy issue and no new lifecycle foreign-key indexing warnings. Remaining warnings: the intentional authenticated proofport_create_workspace SECURITY DEFINER RPC, and leaked-password protection disabled in Auth settings.
-- CI is the release gate for JavaScript syntax, unit ZIP tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow.
+- The current Supabase security advisor shows two authenticated SECURITY DEFINER RPC warnings: proofport_create_workspace and proofport_set_requirement_review. Both are authenticated-only, have an empty search_path and perform explicit auth.uid()/workspace-membership validation; retain them as documented exceptions rather than weakening their functionality. Leaked-password protection remains disabled because the connected Supabase plan does not expose the setting.
+- CI is the release gate for JavaScript syntax, checklist/domain/ZIP unit tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow. The checklist-completion branch's latest successful CI run is 48870877143.
 
 ## Known operational limits
 
@@ -44,6 +45,7 @@ The Supabase project is shared at the database-project level with a separate com
 - Expiry processing creates in-app notifications only. Email/SMS/WhatsApp are not configured.
 - A revoked Vendor Passport is no longer an active ProofPort record; a downloaded/printed copy cannot be recalled.
 - The full portable ZIP includes current document originals only, not earlier retained versions.
+- Full ZIP backups are limited to 1,000 documents plus the backup manifest, 20,000 activity records, 500 checklists and 50 MB total uncompressed content. Current originals are included; older document version history is not. Restore merges records/documents and replaces the business profile; test it on disposable workspaces before relying on it as disaster recovery.
 - Malware scanning/content disarm and independent security review are not implemented. Use synthetic/redacted files for external pilot testing until those controls are added.
 - Enable leaked-password protection in Supabase Auth before onboarding external pilot users.
 
