@@ -8,7 +8,7 @@ ProofPort is a supplier-owned workspace for Nigerian SMEs and contractors to org
 
 This branch contains the 0.5.0 supplier-readiness update built on the 0.4.0 cloud foundation:
 
-- Email/password sign-up and sign-in with Supabase Auth.
+- Email/password sign-up and sign-in, password-reset email requests and recovery-session password updates with Supabase Auth.
 - A starter workspace and owner membership created when a new Auth user is created.
 - Supplier business profile, operating details and Vendor Passport.
 - Private document vault with issue/expiry dates and signed downloads.
@@ -55,7 +55,7 @@ npm run test:origin
 - `proofport_subscriptions` is a plan/status metadata foundation. No payment provider, checkout, recurring charge, webhook, invoices or cancellation flow is live. Clients have read-only access to subscription metadata.
 - Authentication and workspace RLS are implemented, but independent application security review, abuse/rate-limit controls, operational monitoring, retention/deletion policy and recovery drills remain release gates.
 - JSON export currently contains supplier metadata only; original document files are not included. Self-service restore is intentionally disabled until a secure restore workflow exists.
-- Email confirmation and allowed redirect URLs must be configured for the preview host before inviting users.
+- Email confirmation, password-reset delivery, SMTP and allowed redirect URLs must be configured for the active Preview host before external users can complete account recovery or invitations. Add the Preview origin to Supabase Auth URL Configuration; reset requests use the current app origin as `redirectTo`.
 - Do not use this build to collect highly sensitive identity, banking or health documents. Begin pilots with synthetic or redacted files until the security review is complete.
 
 ProofPort helps suppliers prepare and organise evidence. It does not authenticate source documents, certify compliance, decide tender eligibility, submit bids or guarantee buyer acceptance.
