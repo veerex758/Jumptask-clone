@@ -42,7 +42,7 @@ env = os.environ.copy()
 env["VITE_SUPABASE_URL"] = "https://cszkhqmdfvhvyxfqpcyv.supabase.co"
 env["VITE_SUPABASE_PUBLISHABLE_KEY"] = "sb_publishable_origin_smoke_test_only"
 process = subprocess.Popen(
-    ["npm", "run", "dev", "--", "--host", HOST, "--port", str(PORT), "--strictPort"],
+    ["npm", "run", "dev", "--", "--host", HOST, "--port", str(PORT), "--strictPort", "--bypass-lock", "--bypass-lock"],
     cwd=ROOT,
     env=env,
     stdout=subprocess.DEVNULL,
