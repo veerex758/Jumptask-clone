@@ -21,12 +21,12 @@ The connected Supabase project is shared at the infrastructure level with the Co
 | Checklist feature PR | [PR #3](https://github.com/veerex758/Jumptask-clone/pull/3), open, draft |
 | Duplicate-detection parent PR | [PR #2](https://github.com/veerex758/Jumptask-clone/pull/2), open, draft |
 | Renewal-calendar parent PR | [PR #1](https://github.com/veerex758/Jumptask-clone/pull/1), open, draft |
-| Latest checklist branch changes | Configurable checklist progress, ZIP backup/restore cap correction, CI dependency audit, release-readiness documentation and SQL integration test |
-| Database | Existing ProofPort project `cszkhqmdfvhvyxfqpcyv`; additive migration `20261211203749_proofport_checklist_completion_rules` applied |
-| CI evidence | Latest known PR run [#48872116320](https://github.com/veerex758/Jumptask-clone/actions/runs/48872116320) covers dependency audit, syntax, unit tests, build, Playwright shell, HTTP-origin and mocked onboarding for commit `3d522408...`. Later webhook-hardening commits need their own CI result. |
-| Latest historical Ready Preview | [Duplicate-detection Preview](https://jumptask-clone-git-feature-proofport-duplica-5cb89b-victor-35bc.vercel.app/) |
-| New branch Preview | Not created. Vercel rejected further builds because the linked Hobby team exceeded 100 deployments in 24 hours. |
-| Production | No production deployment or promotion performed by this work. |
+| Latest checklist branch changes | Configurable checklist progress, consistent 1,001-entry/50 MB backup limits, workspace-scoped SHA-256 document uniqueness, durable Paystack webhook receipts/retry state, workspace activity notifications and per-user inbox preferences, Deno/Node checks, dependency audit and release documentation |
+| Database | Existing ProofPort Supabase project `cszkhqmdfvhvyxfqpcyv`; five additive migrations applied: `20261211203749`, `20261211204909`, `20261211205700`, `20261211210048`, `20261211210546` |
+| CI evidence | Full current PR run [#48875726880](https://github.com/veerex758/Jumptask-clone/actions/runs/48875726880) passed on commit `aeccc3ecf1e9a3b07d1bae69585386a71a960f2f`: dependency audit, Node syntax/unit/domain tests, Deno Edge Function type-check, Vite build, browser shell, HTTP-origin and mocked onboarding. |
+| Latest Ready Preview on this branch | [Ready Preview](https://jumptask-clone-git-feature-proofport-checkli-c55cee-victor-35bc.vercel.app/) at commit `3cbc978b62bdbfce38eb334dd35804d482388274`; this is **behind the current branch head** and does not include the latest checklist UI, hash enforcement, webhook handler and notification inbox changes. |
+| Current branch Preview | Not available. A new deployment for current commit was rejected by Vercel with the 100-deployments/24-hour Hobby limit. No plan change or bypass was made. |
+| Production | No production deployment or promotion performed. Vercel project currently has password protection and SSO protection disabled; app-level authentication/RLS must protect all customer data. |
 
 The three PRs form a dependency chain: PR #1 → PR #2 → PR #3. They remain drafts and must be reviewed/merged in order by the owner. This report does not authorise merging.
 
@@ -62,7 +62,7 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Paystack checkout | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Server-side initialization and API verification code exists. Test credentials and owner-approved plan prices are absent; no live charge was made. |
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
-| Durable webhook queue / retries / DLQ / replay | **PARTIAL** | New migration adds a server-only signed receipt ledger, duplicate delivery tracking, retry timing and bounded 8-attempt failed/dead-letter state. Receipt-before-verification code is in the branch but not deployed. Paystack redelivery remains the retry driver; scheduled worker recovery, operator replay, payment reconciliation and live sandbox acceptance remain open. |
+| Durable webhook queue / retries / DLQ / replay | **PARTIAL** | Migration adds a server-only signed receipt ledger, duplicate delivery tracking, retry timing and bounded eight-attempt terminal failure. Current branch handler persists receipts after signature validation and before Paystack verification, but is **not deployed**; current deployed function is older. Paystack redelivery is still the only retry driver; scheduled worker recovery, operator replay, reconciliation and live sandbox acceptance remain open. |
 | In-app notifications and activity | **IMPLEMENTED AND DATABASE-TESTED** | Database triggers create private per-user alerts for document, supplier profile, checklist, requirement, review and subscription changes. Expiry reminder jobs respect per-user in-app opt-out. Read/dismiss state and inbox preference are user-scoped. Email/SMS/WhatsApp delivery remains unconfigured. |
 | Security / tenant isolation | **IMPLEMENTED AND TESTED, REVIEW REQUIRED** | RLS/storage/role tests and workspace-scoped server paths exist. An independent security review is still mandatory. |
 | Leaked-password protection | **BLOCKED BY PLAN** | Supabase Auth setting is unavailable on the currently connected plan. Do not claim it is enabled. |
@@ -72,14 +72,16 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Monitoring / incident response | **NOT COMPLETE** | Monitoring, escalation, support owner and recovery runbooks need setup and drills. |
 | Performance / load testing | **PARTIAL** | Schema and query/index reviews exist; production-like load, concurrency and large-workspace tests remain. |
 | Desktop/mobile real-device acceptance | **PARTIAL** | CI shell and browser-origin smoke checks exist; connected live browser and Android physical-device acceptance have not been performed. |
-| Preview deployment | **BLOCKED BY VERCEL QUOTA** | Last verified Ready deployment is the duplicate-detection branch; the new branch could not deploy because the team hit Vercel's 100 deployment/24h Hobby limit. |
+| Preview deployment | **PARTIAL / STALE** | Vercel has a Ready Preview for this branch at commit `3cbc978...`, but the current source head `aeccc3...` is newer. A new deployment was rejected by the 100-deployments/24-hour Hobby limit. The current head has full passing CI but has not been deployed to Preview. |
 | Production release | **LOCKED** | No production deployment, paid activation or customer charging performed. |
 
 ## Database changes in this delivery
 
 Migration `20261211205700_proofport_document_fingerprint_uniqueness` adds a nullable `content_sha256` column to `public.documents`, a lowercase SHA-256 format check, and a partial unique index on `(workspace_id, content_sha256)`. Existing files remain unhashed until inspected; the migration did not read, download or change stored document bytes. The application persists fingerprints during same-size duplicate checks, while the unique index protects concurrent uploads. Separate workspaces may store the same file.
 
-Migration `20261211210012_proofport_workspace_activity_notifications` adds the event inbox fields, workspace activity trigger, per-user `proofport_notification_preferences` and preference-aware expiry worker. The test `tests/proofport_activity_notifications.sql` verified a subscribed member receives events, an opted-out member does not, and opting out stops new events. The entire synthetic Auth/workspace/document setup was rolled back.
+Migration `20261211204909_proofport_webhook_receipt_hardening` adds bounded receipt-attempt fields, retry status/metadata, a retry index, service-role-only receipt registration and retry-state RPCs, and an idempotent Paystack finaliser. It does not itself deploy the Edge Function.
+
+Migration `20261211210048_proofport_workspace_activity_notifications` extends the inbox for activity events as well as expiry reminders, adds database triggers across documents, profiles, checklists, requirements, human reviews and subscriptions, and adds per-user in-app preferences. The expiry worker respects each user's preference. Migration `20261211210546_proofport_notification_preferences_user_idx` adds the supporting index on the preferences table's Auth user foreign key. The test `tests/proofport_activity_notifications.sql` verified a subscribed member receives events, an opted-out member does not, and opting out stops new events. The entire synthetic Auth/workspace/document setup was rolled back.
 
 Migration `20261211203749_proofport_checklist_completion_rules` adds only these columns to `public.procurement_checklists`:
 
@@ -99,12 +101,16 @@ GitHub Actions workflow now runs:
 5. Real HTTP-origin app smoke tests
 6. Mocked signup-to-first-business onboarding journey
 
-Run [#48871715226](https://github.com/veerex758/Jumptask-clone/actions/runs/48871715226) had passed dependency audit, syntax/domain tests, production build and browser-shell smoke in the last observation; HTTP-origin and onboarding stages were still running at that observation. Re-check the run after the newest commits.
+Full PR run [#48875726880](https://github.com/veerex758/Jumptask-clone/actions/runs/48875726880) passed on current commit `aeccc3ecf1e9a3b07d1bae69585386a71a960f2f`, including dependency audit, Node syntax and unit/domain tests, Deno webhook type-check, Vite production build, Playwright browser shell, HTTP-origin smoke and mocked signup-to-business onboarding.
 
 Supabase security warnings observed:
 - Leaked-password protection disabled due to plan availability.
 - Two authenticated SECURITY DEFINER functions as described above.
-- Performance advisor lists unused indexes, including several on both ProofPort and Commerce objects. No index was removed based only on an unused-index signal in a newly used environment.
+- Performance advisor lists unused-index informational findings across the shared database, including ProofPort and Commerce objects. No index was removed from either product. The missing notification-preference user foreign-key index was added because it supports user-delete cascade lookups even though the new index has little use on the fresh/low-volume table.
+
+## Deployment and access notes
+
+The latest Ready Preview on this feature branch is an earlier commit (`3cbc978...`), not the fully tested current head. Current source code at `aeccc3...` is green in CI but has no fresh Preview deployment because of the Vercel Hobby team deployment cap. Do not use the stale Preview to accept the new notification/hash/checklist changes. The Vercel project has SSO and password protection disabled; deployment URLs are reachable publicly, while application sign-in and RLS are required for workspace data access. The deployed AI assistant, membership-management and Paystack initialization Edge Functions were source-compared with the branch and match. The deployed Paystack webhook function is still an older version; its updated branch implementation is not deployed.
 
 ## External configuration and owner decisions still required
 
