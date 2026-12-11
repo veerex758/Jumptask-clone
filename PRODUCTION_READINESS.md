@@ -43,7 +43,7 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Supplier profile | **IMPLEMENTED** | Supplier details persist in workspace-scoped profile. Real-customer acceptance remains open. |
 | Private document vault | **IMPLEMENTED AND TESTED** | Private bucket, RLS/Storage policies, signed access, MIME/size validation and workspace paths. Malware scanning and independent security review are absent. |
 | Document versions / replacement | **IMPLEMENTED AND TESTED** | Immutable version records and restore-as-new-version behaviour have lifecycle test coverage. |
-| Duplicate document detection | **IMPLEMENTED; MANUAL ACCEPTANCE PENDING** | SHA-256 same-byte matching across upload entry points. Client-side checking can still race across concurrent members; server-side unique hash persistence is future hardening. User must run the dummy-file acceptance test. |
+| Duplicate document detection | **IMPLEMENTED; MANUAL ACCEPTANCE PENDING** | SHA-256 same-byte matching at all upload entry points, persisted fingerprints and a PostgreSQL workspace-scoped unique index that blocks concurrent duplicate document writes. Identical content remains allowed in separate workspaces. User must complete the dummy-file app acceptance test. |
 | Expiry and renewal tracking | **IMPLEMENTED AND TESTED** | Date-based status; daily in-app worker schedules 30-day, 7-day and expired alerts with idempotency and bounded retry. |
 | Renewal calendar and task export | **COMPLETE; USER-ACCEPTED** | Prior manual acceptance was confirmed. |
 | Buyer checklists | **IMPLEMENTED** | Create/edit/duplicate/delete, requirements, deadline, source and status; live buyer-notice accuracy remains customer-owned. |
@@ -76,6 +76,8 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Production release | **LOCKED** | No production deployment, paid activation or customer charging performed. |
 
 ## Database changes in this delivery
+
+Migration `20261211205636_proofport_document_fingerprint_uniqueness` adds a nullable `content_sha256` column to `public.documents`, a lowercase SHA-256 format check, and a partial unique index on `(workspace_id, content_sha256)`. Existing files remain unhashed until inspected; the migration did not read, download or change stored document bytes. The application persists fingerprints during same-size duplicate checks, while the unique index protects concurrent uploads. Separate workspaces may store the same file.
 
 Migration `20261211203749_proofport_checklist_completion_rules` adds only these columns to `public.procurement_checklists`:
 
