@@ -77,6 +77,33 @@ select public.proofport_set_requirement_review(
 select set_config('proofport.review.matched_visible',
   (select count(*)::text from public.proofport_requirement_reviews
    where requirement_id=current_setting('proofport.review.requirement_id') and status='Matched'),true);
+
+-- Expired evidence must not receive a Matched override, even through direct RPC.
+reset role;
+update public.documents set expiry_date=current_date-1 where id='review-flow-document-a';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','91919191-9191-4919-8919-919191919191',true);
+select set_config('request.jwt.claims','{"sub":"91919191-9191-4919-8919-919191919191","role":"authenticated"}',true);
+do $expired_guard$
+begin
+  begin
+    perform public.proofport_set_requirement_review(
+      current_setting('proofport.review.workspace_a')::uuid,
+      current_setting('proofport.review.requirement_id'),
+      'Matched','Expired evidence should be rejected by the database.'
+    );
+    raise exception 'Matched with expired evidence unexpectedly succeeded';
+  exception when others then
+    if sqlerrm = 'Matched with expired evidence unexpectedly succeeded' then raise; end if;
+    if sqlerrm not ilike '%expired business document%' then raise; end if;
+  end;
+end
+$expired_guard$;
+reset role;
+update public.documents set expiry_date=current_date+365 where id='review-flow-document-a';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','91919191-9191-4919-8919-919191919191',true);
+select set_config('request.jwt.claims','{"sub":"91919191-9191-4919-8919-919191919191","role":"authenticated"}',true);
 select public.proofport_set_requirement_review(
  current_setting('proofport.review.workspace_a')::uuid,
  current_setting('proofport.review.requirement_id'),
