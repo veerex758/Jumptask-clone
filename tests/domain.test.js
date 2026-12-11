@@ -57,12 +57,49 @@ test('readiness score rewards a complete profile, core evidence and current date
   assert.ok(weaker.expired.length === 1);
 });
 
-test('buyer checklist readiness penalises missing or expired mapped evidence', () => {
+test('buyer checklist readiness distinguishes linked evidence from a human-reviewed match', () => {
   const docs = [{ id: 'd1', name: 'CAC Certificate', category: 'Business registration', expiryDate: '2027-01-20' }];
   const checklist = { buyer: 'Buyer A', opportunity: 'Supplier onboarding', requirements: [{ id: 'r1', label: 'CAC registration', documentId: 'd1' }, { id: 'r2', label: 'Valid tax clearance', documentId: null }] };
   const result = calculateReadiness({ name: 'A', registrationRef: 'RC', offering: 'Goods', sector: 'Trade', country: 'Nigeria' }, docs, [checklist], TODAY);
+  assert.equal(result.checklistGaps.length, 2);
+  assert.equal(result.checklistGaps[0].status, 'Needs manual review');
+  assert.equal(result.checklistGaps[1].status, 'Missing');
+  assert.equal(result.checklistScore, 3);
+});
+
+test('only mandatory requirements affect opportunity readiness scoring', () => {
+  const docs = [{ id: 'd1', name: 'CAC Certificate', category: 'Business registration', expiryDate: '2027-01-20' }];
+  const checklist = { buyer: 'Buyer A', opportunity: 'Supplier onboarding', requirements: [
+    { id: 'r1', label: 'CAC registration', documentId: 'd1', isMandatory: true, manualOverrideStatus: 'Matched', manualOverrideReason: 'Checked against buyer clause 4.' },
+    { id: 'r2', label: 'Optional brochure', documentId: null, isMandatory: false },
+  ] };
+  const result = calculateReadiness({}, docs, [checklist], TODAY);
+  assert.equal(result.checklistScore, 15);
+  assert.equal(result.checklistGaps.length, 0);
+  assert.equal(result.optionalChecklistGaps.length, 1);
+  assert.equal(result.mandatoryChecklistCount, 1);
+  assert.equal(result.optionalChecklistCount, 1);
+});
+
+test('expiring soon manual review receives partial credit but remains an outstanding gap', () => {
+  const checklist = { buyer: 'Buyer A', opportunity: 'Renewal', requirements: [
+    { id: 'r1', label: 'Tax clearance', documentId: 'd1', isMandatory: true, manualOverrideStatus: 'Expiring soon', manualOverrideReason: 'Buyer accepts until closing date.' },
+  ] };
+  const docs = [{ id: 'd1', name: 'Tax clearance', category: 'Tax documentation', expiryDate: '2026-12-25' }];
+  const result = calculateReadiness({}, docs, [checklist], TODAY);
+  assert.equal(result.checklistScore, 11);
+  assert.equal(result.checklistGaps[0].status, 'Expiring soon');
+});
+
+test('unreviewed optional evidence remains an optional gap without reducing readiness', () => {
+  const checklist = { buyer: 'Buyer A', opportunity: 'Renewal', requirements: [
+    { id: 'r1', label: 'Mandatory tax clearance', documentId: null, isMandatory: true },
+    { id: 'r2', label: 'Optional brochure', documentId: null, isMandatory: false },
+  ] };
+  const result = calculateReadiness({}, [], [checklist], TODAY);
+  assert.equal(result.checklistScore, 0);
   assert.equal(result.checklistGaps.length, 1);
-  assert.equal(result.checklistScore, 8);
+  assert.equal(result.optionalChecklistGaps.length, 1);
 });
 
 test('requirement matching ranks same-category documents above unrelated files', () => {
