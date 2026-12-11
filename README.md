@@ -19,7 +19,7 @@ This branch contains the 0.5.0 supplier-readiness update built on the 0.4.0 clou
 - Multi-business accounts: workspace selector and owner-only business creation; each business has separate workspace-scoped documents and records.
 - Rule-based procurement guidance plus an authenticated Edge Function scaffold for optional AI answers using workspace metadata only.
 - ProofPort-specific subscription metadata table and plan/status view; payment processing, recurring billing and webhook reconciliation are not connected.
-- Activity records, CSV import/export and metadata-only JSON export.
+- Activity records, CSV import/export, full ZIP backup and owner/admin restore of current document originals.
 - PostgreSQL Row Level Security policies that scope every supplier record by workspace membership; viewers are read-only, editors can create/update, and only owners/admins can delete.
 - A private Storage bucket with workspace-folder access policies, short-lived signed downloads and conservative MIME/size checks.
 
@@ -59,7 +59,7 @@ Each buyer checklist can set its own planning target (1–100%), choose whether 
 - The procurement assistant Edge Function is deployed with JWT verification enabled. It returns a configuration response until `GROQ_API_KEY` is configured as a server-side Supabase Function secret; the browser falls back to rule-based guidance. No file contents are provided to the assistant.
 - `proofport_subscriptions` is a plan/status metadata foundation. No payment provider, checkout, recurring charge, webhook, invoices or cancellation flow is live. Clients have read-only access to subscription metadata.
 - Authentication and workspace RLS are implemented, but independent application security review, abuse/rate-limit controls, operational monitoring, retention/deletion policy and recovery drills remain release gates.
-- JSON export currently contains supplier metadata only; original document files are not included. Self-service restore is intentionally disabled until a secure restore workflow exists.
+- Full ZIP backup contains the supplier profile, activity records, buyer checklists, document metadata and each document's current original file. Owner/admin restore merges records and documents into the active workspace, regenerates document IDs and replaces the supplier profile without deleting existing records. Earlier document versions are not included. Legacy metadata-only JSON exports restore profile, activity and checklist information only; they cannot recreate document metadata or original files. This is an application-level workspace backup, not a full PostgreSQL disaster-recovery snapshot.
 - Email confirmation, password-reset delivery, SMTP and allowed redirect URLs must be configured for the active Preview host before external users can complete account recovery or invitations. Add the Preview origin to Supabase Auth URL Configuration; reset requests use the current app origin as `redirectTo`.
 - Do not use this build to collect highly sensitive identity, banking or health documents. Begin pilots with synthetic or redacted files until the security review is complete.
 
