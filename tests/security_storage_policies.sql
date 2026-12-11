@@ -51,5 +51,11 @@ select jsonb_build_object(
   'authenticated_cannot_read_webhook_payload_ledger', not has_table_privilege('authenticated','public.proofport_webhook_events','SELECT'),
   'only_service_role_can_finalize_payments', has_function_privilege('service_role','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
     and not has_function_privilege('authenticated','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
-    and not has_function_privilege('anon','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE'),
+  'only_service_role_can_record_webhook_events', has_function_privilege('service_role','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE'),
+  'only_service_role_can_mark_webhook_retry', has_function_privilege('service_role','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE')
 ) as proofport_security_storage_checks;
