@@ -101,3 +101,10 @@ This integration currently provisions a fixed paid period after one successful v
 `npm run test:onboarding` runs a Playwright signup-to-first-business journey with a mocked Supabase service. `tests/onboarding_signup_flow.sql` separately exercises the actual Supabase Auth signup trigger, default workspace and plan creation, supplier profile, buyer checklist and cross-tenant isolation in a rollback transaction.
 
 `tests/paystack-signature.test.js` tests valid current signatures, key rotation, altered body rejection, stale timestamp rejection, legacy signature fallback and unsigned requests. `tests/paystack_finalize_transaction.sql` provides a database finalizer integration script for an authorised test session; the external Paystack API and real webhook delivery must still be tested with the project's Paystack test credentials.
+
+
+## Additional release gates
+
+The Supabase security advisor currently flags leaked-password protection as disabled. Enable it in the Supabase Auth password/security settings before inviting external pilot customers. The `proofport_create_workspace` RPC is intentionally callable by authenticated users only; it checks the caller's `auth.uid()`, bounds the business name, uses an empty search path and creates a workspace for that caller. Treat the corresponding SECURITY DEFINER linter warning as a documented, reviewed exception rather than granting broader execution.
+
+See [tests/provider_acceptance.md](./tests/provider_acceptance.md) for the test-mode setup and acceptance sequence.
