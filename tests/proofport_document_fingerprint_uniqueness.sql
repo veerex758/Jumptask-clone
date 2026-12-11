@@ -42,8 +42,17 @@ values ('hash-test-b1',current_setting('proofport.hash.workspace_b')::uuid,'Same
 
 do $test$
 begin
-  if (select count(*) from public.documents where content_sha256=repeat('c',64)) <> 2 then
-    raise exception 'Identical files should be permitted in separate workspaces';
+  -- The second tenant can create the same fingerprint, while RLS hides
+  -- the first tenant's row from this authenticated session.
+  if (select count(*) from public.documents where content_sha256=repeat('c',64)) <> 1
+     or not exists (
+       select 1 from public.documents
+       where id='hash-test-b1'
+         and workspace_id=current_setting('proofport.hash.workspace_b')::uuid
+         and content_sha256=repeat('c',64)
+     )
+     or exists (select 1 from public.documents where id='hash-test-a1') then
+    raise exception 'Same bytes in separate workspaces must be allowed and tenant-isolated';
   end if;
   begin
     update public.documents set content_sha256='invalid-hash'
