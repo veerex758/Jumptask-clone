@@ -1,5 +1,6 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
+import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
 
 window.startProofPortApp = async (supabase, user) => {
@@ -24,6 +25,7 @@ window.startProofPortApp = async (supabase, user) => {
   let recentPaymentAttempts=[];
   let documentVersions=[];
   let notifications=[];
+  let renewalCalendarCursor=new Date();
   let passports=[];
   let teamMembers=[];
   const BUCKET='proofport-documents';
@@ -195,7 +197,7 @@ window.startProofPortApp = async (supabase, user) => {
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications')refreshNotifications().catch(error=>toast(error.message));if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications'){renderRenewalCalendar();refreshNotifications().catch(error=>toast(error.message));}if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
@@ -242,7 +244,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
-    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderWorkspaceControls();renderTeamMembers();renderBilling();
+    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderRenewalCalendar();renderWorkspaceControls();renderTeamMembers();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
   async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? The supporting file will remain in the document vault.'))return;state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
@@ -788,6 +790,11 @@ window.startProofPortApp = async (supabase, user) => {
   $('#add-record-main').onclick=fillRecord;$('#add-record-page').onclick=fillRecord;$('#vault-upload').onclick=()=>{fillDocument()};$('#passport-edit').onclick=fillProfile;$('#settings-edit').onclick=fillProfile;
   $('#record-search').addEventListener('input',renderRecords);$('#record-filter').addEventListener('change',renderRecords);
   $('#vault-search')?.addEventListener('input',renderVault);$('#vault-status')?.addEventListener('change',renderVault);
+  $('#renewal-prev')?.addEventListener('click',()=>{renewalCalendarCursor=new Date(renewalCalendarCursor.getFullYear(),renewalCalendarCursor.getMonth()-1,1);renderRenewalCalendar()});
+  $('#renewal-next')?.addEventListener('click',()=>{renewalCalendarCursor=new Date(renewalCalendarCursor.getFullYear(),renewalCalendarCursor.getMonth()+1,1);renderRenewalCalendar()});
+  $('#renewal-current')?.addEventListener('click',()=>{renewalCalendarCursor=new Date();renderRenewalCalendar()});
+  $('#renewal-export')?.addEventListener('click',downloadRenewalTaskList);
+  $('#renewal-calendar-grid')?.addEventListener('click',event=>{const button=event.target.closest('[data-renewal-document]');if(!button)return;const doc=state.documents.find(item=>item.id===button.dataset.renewalDocument);if(!doc)return;go('vault');$('#vault-search').value=doc.name;renderVault()});
   $('#print-passport').onclick=async()=>{await renderPassport();window.print()};
   $('#issue-passport')?.addEventListener('click',()=>issuePassport().catch(error=>toast(error.message)));
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
@@ -1109,6 +1116,31 @@ window.startProofPortApp = async (supabase, user) => {
     $$('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
     $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
+  }
+  function renderRenewalCalendar(){
+    const host=$('#renewal-calendar-grid');if(!host)return;
+    const year=renewalCalendarCursor.getFullYear(),month=renewalCalendarCursor.getMonth();
+    const calendar=buildRenewalCalendar(state.documents,year,month);
+    $('#renewal-month-label').textContent=new Intl.DateTimeFormat('en-NG',{month:'long',year:'numeric'}).format(new Date(Date.UTC(year,month,1)));
+    const weekdayLabels=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const cells=[];
+    for(let blank=0;blank<calendar.firstWeekday;blank++)cells.push('<div aria-hidden="true" style="min-height:82px;border:1px solid #eff1f5;border-radius:9px;background:#fafbfe"></div>');
+    for(let day=1;day<=calendar.daysInMonth;day++){
+      const date=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      const events=calendar.eventsByDate[date]||[];
+      const todayCell=date===today();
+      const items=events.map(event=>`<button type="button" class="btn small" title="${escapeHtml(event.name)} · ${escapeHtml(event.category)}" data-renewal-document="${escapeHtml(event.id)}" style="display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px;padding:4px 5px;font-size:9px">${escapeHtml(event.name)}</button>`).join('');
+      cells.push(`<div style="min-height:82px;min-width:0;padding:6px;border:1px solid ${todayCell?'#526dff':'#eff1f5'};border-radius:9px;background:${todayCell?'#f3f5ff':'#fff'}"><b style="font-size:10px">${day}</b>${items||'<div style="font-size:9px;color:#a0a8b7;margin-top:8px">—</div>'}</div>`);
+    }
+    host.innerHTML=weekdayLabels.map(day=>`<div style="padding:5px 2px;text-align:center;color:#6f7b91;font-size:10px;font-weight:700">${day}</div>`).join('')+cells.join('');
+    const dueCount=calendar.events.length;
+    $('#renewal-calendar-summary').textContent=dueCount?`${dueCount} document expiry date${dueCount===1?'':'s'} this month. Select a document to open it in the vault.`:'No documents have expiry dates in this month.';
+  }
+  function downloadRenewalTaskList(){
+    const tasks=buildRenewalTasks(state.documents,today(),90);
+    const csv=renewalTasksToCsv(tasks);
+    download(`proofport-renewal-tasks-${today()}.csv`,new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    toast(tasks.length?`Renewal task list downloaded · ${tasks.length} task(s).`:'Downloaded an empty renewal task template; no expired or next-90-day expiries are recorded.');
   }
   async function updateNotification(notificationId,changes){
     const {data,error}=await supabase.from('proofport_notifications').update(changes)
