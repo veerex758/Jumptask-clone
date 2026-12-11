@@ -28,6 +28,20 @@ select jsonb_build_object(
       and policyname='proofport_webhook_events_deny_clients' and cmd='ALL'
       and qual='false' and with_check='false'
   ),
+  'ai_usage_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_ai_usage'::regclass),
+  'ai_usage_explicit_client_deny_policy', exists (
+    select 1 from pg_policies
+    where schemaname='public' and tablename='proofport_ai_usage'
+      and policyname='proofport_ai_usage_deny_clients' and cmd='ALL'
+      and qual='false' and with_check='false'
+  ),
+  'authenticated_cannot_read_or_write_ai_usage', not has_table_privilege('authenticated','public.proofport_ai_usage','SELECT')
+    and not has_table_privilege('authenticated','public.proofport_ai_usage','INSERT')
+    and not has_table_privilege('authenticated','public.proofport_ai_usage','UPDATE')
+    and not has_table_privilege('authenticated','public.proofport_ai_usage','DELETE'),
+  'only_service_role_can_claim_ai_usage', has_function_privilege('service_role','public.proofport_claim_ai_request(uuid,uuid,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_claim_ai_request(uuid,uuid,integer)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_claim_ai_request(uuid,uuid,integer)','EXECUTE'),
   'authenticated_cannot_write_subscriptions', not has_table_privilege('authenticated','public.proofport_subscriptions','UPDATE')
     and not has_table_privilege('authenticated','public.proofport_subscriptions','INSERT')
     and not has_table_privilege('authenticated','public.proofport_subscriptions','DELETE'),

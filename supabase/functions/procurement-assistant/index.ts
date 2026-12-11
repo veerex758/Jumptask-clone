@@ -57,9 +57,12 @@ Deno.serve(async (request: Request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const publishableKey = defaultPublishableKey();
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || (() => {
+    try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { return ""; }
+  })();
   const openAiKey = Deno.env.get("OPENAI_API_KEY");
   const model = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
-  if (!supabaseUrl || !publishableKey) return json({ error: "Supabase function configuration is incomplete" }, 503);
+  if (!supabaseUrl || !publishableKey || !serviceKey) return json({ error: "Supabase function configuration is incomplete" }, 503);
   if (!openAiKey) return json({ error: "AI provider is not configured. Add OPENAI_API_KEY as a Supabase Function secret." }, 503);
 
   const supabase = createClient(supabaseUrl, publishableKey, {
@@ -77,6 +80,17 @@ Deno.serve(async (request: Request) => {
     .eq("user_id", user.id)
     .maybeSingle();
   if (membershipError || !membership) return json({ error: "You do not have access to this supplier workspace" }, 403);
+
+  // Reserve one request through an atomic server-side rolling-hour quota.
+  // The database stores only identifiers and timestamps, never prompt content.
+  const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: allowed, error: quotaError } = await admin.rpc("proofport_claim_ai_request", {
+    p_workspace_id: workspaceId,
+    p_user_id: user.id,
+    p_hourly_limit: 20,
+  });
+  if (quotaError) return json({ error: "AI request limits could not be checked. Try again later." }, 503);
+  if (allowed !== true) return json({ error: "This supplier account has reached its AI request limit. Try again after the hourly window resets." }, 429);
 
   const [workspaceResult, profileResult, documentResult, checklistResult] = await Promise.all([
     supabase.from("workspaces").select("name").eq("id", workspaceId).maybeSingle(),
