@@ -1,32 +1,50 @@
-# ProofPort 0.4.0 — cloud foundation notes
+# ProofPort 0.7.0 — supplier lifecycle and team collaboration
 
 ## Architecture
 
-- Vite builds the browser app; `src/main.js` owns Supabase Auth and session state.
-- `app.js` loads the current user's workspace and persists the supplier profile, document metadata, activity rows, checklists, requirements and document mappings.
-- Original documents are uploaded to the private `proofport-documents` bucket using `<workspace UUID>/<document id>/<sanitised filename>` object paths.
-- PostgreSQL RLS checks an authenticated user's `workspace_members` membership for every tenant-owned table. Composite foreign keys prevent a checklist mapping or activity attachment from crossing workspace boundaries.
-- Signup trigger `public.handle_new_proofport_user()` provisions a profile, workspace and owner membership. It uses a fixed empty search path and is not executable by API roles.
+- Vite builds the browser app; src/main.js owns real Supabase Auth email/password sessions.
+- The Auth signup trigger provisions a profile, starter workspace, owner membership and founding free plan.
+- Workspace creation uses the authenticated proofport_create_workspace RPC. Workspace switching uses the current user's own memberships.
+- Owners/admins use the JWT-verified proofport-manage-members Edge Function to list members, invite an existing or new Auth account, change member/viewer/admin roles and remove membership. Only the owner can appoint admins. The service-role credential is never sent to the browser.
+- app.js persists supplier profiles, business activity, document metadata, checklists, requirements and mappings in the active workspace. RLS and composite workspace foreign keys enforce tenant isolation.
+- Original documents live in the private proofport-documents bucket. Each replacement uses a new object path. Database triggers automatically increment documents.version_number and record an immutable row in proofport_document_versions. Previous files remain private and can be downloaded or restored as a new version.
+- Issued Vendor Passports are immutable JSON snapshots in proofport_vendor_passports. Owner/admin revocation is permanent and attributed to the signed-in actor.
+- The daily pg_cron schedule invokes proofport_private.run_expiry_notification_worker(100). The worker enqueues idempotent 30-day, 7-day and expired alerts, claims with FOR UPDATE SKIP LOCKED, creates a per-user in-app notification, retries with backoff, and moves repeatedly failing jobs to failed.
+- Full backups are ZIP files containing backup.json plus the current original object for every document. Restore uses a bounded ZIP parser with CRC/path validation, re-uploads originals into the selected private workspace and remaps document IDs. Previous historical versions are not exported; restored originals start at version 1.
 
-## Database migrations
+## Applied database migrations
 
-- `20261211000015_proofport_core.sql` — profiles, workspaces, memberships, supplier records, documents, checklists, requirements, RLS, signup trigger and private storage policies.
-- `20261211000036_proofport_fk_indexes.sql` — indexes for composite foreign keys and ownership filtering.
-- `20261211000456_auth_user_workspace_cascade.sql` — ensure account deletion cascades through the owned workspace.
-- `20261211000858_proofport_role_policies.sql` — add viewer/editor/owner permissions to application data and private files.
-- `20261211000919_proofport_role_policy_cleanup.sql` — use exactly one RLS policy per table command to remove overlapping-policy performance warnings.
+| Migration | Scope |
+|---|---|
+| 20261211000015_proofport_core.sql | Profiles, workspaces, memberships, supplier profiles, documents, activity, checklists, RLS, signup trigger, private Storage bucket and policies |
+| 20261211000036_proofport_fk_indexes.sql | Composite-FK and ownership indexes |
+| 20261211000456_auth_user_workspace_cascade.sql | Auth user/workspace deletion behavior |
+| 20261211000858_proofport_role_policies.sql | Viewer/editor/owner permissions |
+| 20261211000919_proofport_role_policy_cleanup.sql | One policy per table command |
+| 20261211154318_proofport_lifecycle.sql | Document version history, immutable Vendor Passports, notifications and scheduled worker |
+| 20261211154347_proofport_lifecycle_hardening.sql | Explicit client deny for worker queue and indexes on lifecycle FKs |
+| 20261211155020_proofport_lifecycle_worker_access.sql | Service-role schema usage/execute for the private expiry worker |
 
-The migrations were applied to `supabase-bistre-mirror` and verified using the Supabase project tools. The Supabase CLI was not installed in the build container, so the checked-in filenames were aligned to the versions returned by the remote migration ledger after the successful MCP-applied migrations. Direct npm dependencies are pinned in `package.json`; creating a generated `package-lock.json` was blocked because this container could not resolve `registry.npmjs.org`, so CI must install dependencies on its network-enabled runner and a lockfile should be committed before the preview release gate. The project also contains `commerce_*` tables and migration entries created outside this ProofPort branch; they were not changed or queried by ProofPort. This means the Supabase project is currently shared at the database-project level, even though the ProofPort tables and storage policies use a separate named data model. Keep this in mind when deciding whether strict project-level separation is required before launch.
+The Supabase project is shared at the database-project level with a separate commerce_* model. ProofPort migrations and worker code only modify ProofPort tables, the existing documents table and ProofPort's private storage bucket. No commerce_* tables or functions are included in this lifecycle work.
 
-## Verification status
+## Verification evidence
 
-- `node --check app.js` — pass.
-- `node --check src/main.js` — pass.
-- Node built-in domain tests — pass (4 tests).
-- Supabase list_tables — nine app tables found, all with RLS enabled.
-- Supabase security advisor — zero security lints. Performance advisor — the overlapping-policy warning was resolved; unused-index INFO notices remain because this is a newly provisioned application with no normal workload yet.
-- Synthetic Auth users and supplier data were tested inside rolled-back transactions; signup-trigger provisioning worked, tenant A could not read tenant B's supplier profile, and a viewer could read their own profile but an attempted update affected zero rows.
-- Playwright source-shell checks passed at 1440, 390 and 360 px. The HTTP-origin test is intended for CI but could not run in this execution container because npm dependency installation timed out; the managed browser policy also blocks localhost navigation.
-- A real authenticated end-to-end run (signup, profile writes, file upload/download, checklist mapping and cross-account browser checks) remains a release gate.
+- Live SQL tests passed inside rollback-only transactions:
+  - tests/onboarding_signup_flow.sql: signup trigger, owner workspace, free plan, supplier profile, checklist/requirements and cross-tenant isolation.
+  - tests/rls_isolation.sql: tenant data and Storage reads, viewer own-profile read, viewer write rejection.
+  - tests/proofport_portfolio_isolation.sql: consultant multi-workspace access and tenant visibility.
+  - tests/security_storage_policies.sql: private bucket, MIME/size restrictions, role-scoped storage policies, subscription/payment/AI guardrails.
+  - tests/proofport_lifecycle.sql: v1→v2 history, Vendor Passport revocation, cross-tenant passport/version isolation, notification job access denial and actual in-app expiry alert creation.
+- The Supabase security advisor reports no lifecycle RLS-without-policy issue and no new lifecycle foreign-key indexing warnings. Remaining warnings: the intentional authenticated proofport_create_workspace SECURITY DEFINER RPC, and leaked-password protection disabled in Auth settings.
+- CI is the release gate for JavaScript syntax, unit ZIP tests, Vite build, responsive shell tests, HTTP-origin browser tests and the mocked signup-to-business/team/passport/backup flow.
 
-No preview or production deployment has been created or triggered.
+## Known operational limits
+
+- Team invitation emails depend on Supabase Auth SMTP/email and redirect URL settings. Existing Auth accounts can be attached to a workspace without sending a new invite.
+- Expiry processing creates in-app notifications only. Email/SMS/WhatsApp are not configured.
+- A revoked Vendor Passport is no longer an active ProofPort record; a downloaded/printed copy cannot be recalled.
+- The full portable ZIP includes current document originals only, not earlier retained versions.
+- Malware scanning/content disarm and independent security review are not implemented. Use synthetic/redacted files for external pilot testing until those controls are added.
+- Enable leaked-password protection in Supabase Auth before onboarding external pilot users.
+
+Production remains disabled. The feature branch must pass CI and complete the external security/operational release gates before public launch.
