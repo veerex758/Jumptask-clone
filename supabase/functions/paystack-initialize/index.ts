@@ -54,7 +54,9 @@ Deno.serve(async (request: Request) => {
   });
   const { data: authResult, error: authError } = await userClient.auth.getUser();
   const user = authResult?.user;
-  if (authError || !user?.email) return json({ error: "A verified signed-in account email is required to start checkout" }, 401);
+  if (authError || !user?.email || !user.email_confirmed_at) {
+    return json({ error: "A confirmed account email is required to start checkout" }, 401);
+  }
 
   const { data: membership, error: membershipError } = await userClient
     .from("workspace_members").select("role")
