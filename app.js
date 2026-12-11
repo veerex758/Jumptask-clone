@@ -385,7 +385,25 @@ window.startProofPortApp = async (supabase, user) => {
       return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
-    $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',()=>{const c=state.checklists.find(x=>x.id===el.dataset.checklistId);const r=c?.requirements.find(x=>x.id===el.dataset.requirementId);if(!r)return;r.documentId=el.value||null;save();toast('Saving requirement mapping…')}));
+    $('[data-map-requirement]').forEach(el=>el.addEventListener('change',async()=>{
+      const checklist=state.checklists.find(item=>item.id===el.dataset.checklistId);
+      const requirement=checklist?.requirements.find(item=>item.id===el.dataset.requirementId);
+      if(!requirement)return;
+      if(requirement.manualOverrideStatus){
+        const {error}=await supabase.rpc('proofport_set_requirement_review',{
+          p_workspace_id:workspaceId,p_requirement_id:requirement.id,p_status:null,
+          p_reason:'Linked evidence changed; the previous human review is no longer current.'
+        });
+        if(error){toast('Could not clear the previous review: '+error.message);renderChecklists();return}
+        requirement.manualOverrideStatus=null;
+        requirement.manualOverrideReason='';
+        requirement.manualReviewedAt=null;
+        requirement.reviewHistory=[{previous_status:'Previously reviewed',new_status:null,reason:'Linked evidence changed; the previous human review is no longer current.',created_at:new Date().toISOString()},...(requirement.reviewHistory||[])];
+      }
+      requirement.documentId=el.value||null;
+      await save();
+      toast('Requirement evidence mapping saved. Any previous review was cleared.');
+    }));
     $('[data-suggest-requirement]').forEach(btn=>btn.addEventListener('click',()=>{const c=state.checklists.find(x=>x.id===btn.dataset.checklistId);const r=c?.requirements.find(x=>x.id===btn.dataset.requirementId);if(!r)return;r.documentId=btn.dataset.documentId;save();toast('Suggested evidence linked. Review the original file before submission.')}));
     $('[data-save-requirement-review]').forEach(btn=>btn.addEventListener('click',async()=>{
       const checklist=state.checklists.find(item=>item.id===btn.dataset.checklistId);
@@ -394,6 +412,11 @@ window.startProofPortApp = async (supabase, user) => {
       const selectedStatus=row?.querySelector('[data-review-status]')?.value||null;
       const reason=row?.querySelector('[data-review-reason]')?.value.trim()||'';
       if(!requirement||reason.length<6){toast('Enter a review reason of at least 6 characters.');return}
+      if(selectedStatus==='Matched'){
+        const linkedDocument=state.documents.find(document=>document.id===requirement.documentId);
+        if(!linkedDocument){toast('Link the supporting document before marking this requirement Matched.');return}
+        if(expiryInfo(linkedDocument).key==='expired'){toast('An expired document cannot be marked Matched. Replace it or record a different review status.');return}
+      }
       btn.disabled=true;
       try{
         const {data,error}=await supabase.rpc('proofport_set_requirement_review',{
