@@ -1,0 +1,118 @@
+# ProofPort production-readiness report
+
+**Assessment date:** 11 December 2026  
+**Repository:** `veerex758/Jumptask-clone`  
+**Current work branch:** `feature/proofport-checklist-completeness`  
+**Working rule:** Preview-only validation. Do not merge, promote or deploy to Production without owner authorisation.
+
+## Executive assessment
+
+ProofPort has a substantial working SaaS foundation: authenticated workspaces, database-enforced tenant isolation, private evidence storage, document lifecycle/versioning, buyer checklists and requirement reviews, Vendor Passports, readiness outputs, in-app expiry notifications, backup/restore, metadata-scoped AI integration and a Paystack billing foundation.
+
+It is **not ready for an unrestricted commercial launch or for sensitive customer documents**. The most important remaining gates are real Auth email delivery, malware scanning, independent security review, real backup/recovery drills, monitoring and support ownership, approved pricing and provider credentials, durable payment-webhook recovery, and real-device/customer acceptance.
+
+The connected Supabase project is shared at the infrastructure level with the Commerce model. ProofPort changes in this delivery were restricted to ProofPort-owned checklist data/schema. No Commerce or Aivanta product code or tables were changed.
+
+## Current delivery record
+
+| Item | Current state |
+|---|---|
+| Feature branch | `feature/proofport-checklist-completeness` |
+| Checklist feature PR | [PR #3](https://github.com/veerex758/Jumptask-clone/pull/3), open, draft |
+| Duplicate-detection parent PR | [PR #2](https://github.com/veerex758/Jumptask-clone/pull/2), open, draft |
+| Renewal-calendar parent PR | [PR #1](https://github.com/veerex758/Jumptask-clone/pull/1), open, draft |
+| Latest checklist branch changes | Configurable checklist progress, ZIP backup/restore cap correction, CI dependency audit, release-readiness documentation and SQL integration test |
+| Database | Existing ProofPort project `cszkhqmdfvhvyxfqpcyv`; additive migration `20261211203749_proofport_checklist_completion_rules` applied |
+| CI evidence | GitHub Actions run [#48871715226](https://github.com/veerex758/Jumptask-clone/actions/runs/48871715226) covers dependency audit, syntax, unit tests, build, Playwright shell, HTTP-origin and mocked onboarding. Check the live run status before treating the latest commits as green. |
+| Latest historical Ready Preview | [Duplicate-detection Preview](https://jumptask-clone-git-feature-proofport-duplica-5cb89b-victor-35bc.vercel.app/) |
+| New branch Preview | Not created. Vercel rejected further builds because the linked Hobby team exceeded 100 deployments in 24 hours. |
+| Production | No production deployment or promotion performed by this work. |
+
+The three PRs form a dependency chain: PR #1 → PR #2 → PR #3. They remain drafts and must be reviewed/merged in order by the owner. This report does not authorise merging.
+
+## Feature completion matrix
+
+Statuses refer to the implementation and evidence available in the repository/connected environment; a working screen alone is not treated as verification.
+
+| Product area | Status | Evidence / open work |
+|---|---|---|
+| Registration, login, logout, sessions | **IMPLEMENTED AND TESTED** | Supabase Auth session flow and mocked signup/onboarding CI. |
+| Email confirmation, password reset, invitations | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | App flows exist; SMTP, verified sender domain, Auth redirect allow-list and real inbox acceptance are not completed. Resend was selected earlier, but domain/key setup is pending. |
+| First-business provisioning | **IMPLEMENTED AND TESTED** | Auth trigger provisions starter workspace, owner membership and supplier profile; SQL onboarding test exists. |
+| Multiple businesses / consultant access | **IMPLEMENTED AND TESTED** | Workspace membership and role enforcement; SQL tenant and consultant isolation tests. |
+| Supplier profile | **IMPLEMENTED** | Supplier details persist in workspace-scoped profile. Real-customer acceptance remains open. |
+| Private document vault | **IMPLEMENTED AND TESTED** | Private bucket, RLS/Storage policies, signed access, MIME/size validation and workspace paths. Malware scanning and independent security review are absent. |
+| Document versions / replacement | **IMPLEMENTED AND TESTED** | Immutable version records and restore-as-new-version behaviour have lifecycle test coverage. |
+| Duplicate document detection | **IMPLEMENTED; MANUAL ACCEPTANCE PENDING** | SHA-256 same-byte matching across upload entry points. Client-side checking can still race across concurrent members; server-side unique hash persistence is future hardening. User must run the dummy-file acceptance test. |
+| Expiry and renewal tracking | **IMPLEMENTED AND TESTED** | Date-based status; daily in-app worker schedules 30-day, 7-day and expired alerts with idempotency and bounded retry. |
+| Renewal calendar and task export | **COMPLETE; USER-ACCEPTED** | Prior manual acceptance was confirmed. |
+| Buyer checklists | **IMPLEMENTED** | Create/edit/duplicate/delete, requirements, deadline, source and status; live buyer-notice accuracy remains customer-owned. |
+| Requirement matching and reviews | **IMPLEMENTED AND TESTED** | Rule/metadata mapping, evidence status and reason, human review overrides, membership checks and audit events. A review is not issuer verification. |
+| Configurable checklist completion | **IMPLEMENTED; DATABASE-VERIFIED** | 1–100% target, optional requirement inclusion and expiring-soon planning option. Additive schema migration and rollback-only SQL integration test. Strict default is 100% / optional off / expiring-soon off. |
+| Readiness dashboard | **IMPLEMENTED** | Uses saved profile, evidence and requirement data. Opportunity-specific completion is a planning metric, not a tender-eligibility guarantee. |
+| Vendor Passport | **IMPLEMENTED AND TESTED** | Immutable snapshots, print/PDF workflow, revocation and access isolation tests. Downloaded/printed copies cannot be recalled. |
+| Readiness reports | **IMPLEMENTED** | Print-friendly saved-data reporting; a separate PDF-generation/real-browser acceptance test is still required. |
+| Submission packs | **IMPLEMENTED** | User-reviewed ZIP with mapped original files and index/CSV; bounded size, provenance disclaimers and private Storage access. |
+| CSV import/export | **IMPLEMENTED** | CSV parsing/export with input limits and spreadsheet-formula neutralisation. |
+| Full workspace ZIP backup | **IMPLEMENTED; CLOUD RECOVERY DRILL OPEN** | Includes profile, activity, checklists, metadata and current originals. Limits: 1,000 documents plus manifest, 20,000 activity records, 500 checklists, 50 MB total. Historical document versions and PostgreSQL point-in-time recovery are not included. |
+| Owner/admin backup restore | **IMPLEMENTED; CLOUD RECOVERY DRILL OPEN** | Merges into active workspace, regenerates document IDs, replaces profile, leaves existing records in place. Not a substitute for a full disaster-recovery backup. |
+| AI assistant | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Authenticated server-side Groq function, workspace metadata context, usage accounting/quota. Real answers require `GROQ_API_KEY`; current assistant does not read original document contents. |
+| AI quota | **IMPLEMENTED AND TESTED** | Atomic quota of 20 requests per user/workspace/hour. |
+| Subscription catalogue | **PARTIAL / FAIL-CLOSED** | Supplier, Business Team and Consultant plans have no approved prices and remain inactive. |
+| Paystack checkout | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Server-side initialization and API verification code exists. Test credentials and owner-approved plan prices are absent; no live charge was made. |
+| Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
+| Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
+| Durable webhook queue / retries / DLQ / replay | **PARTIAL** | Existing handler returns retriable errors to Paystack and finalisation writes a server-only event ledger. Full persist-before-ack queueing, worker recovery, dead-letter replay and reconciliation are not implemented. |
+| External notifications | **NOT IMPLEMENTED** | In-app expiry notifications work. Email/SMS/WhatsApp alerts and user delivery preferences are not connected. |
+| Security / tenant isolation | **IMPLEMENTED AND TESTED, REVIEW REQUIRED** | RLS/storage/role tests and workspace-scoped server paths exist. An independent security review is still mandatory. |
+| Leaked-password protection | **BLOCKED BY PLAN** | Supabase Auth setting is unavailable on the currently connected plan. Do not claim it is enabled. |
+| SECURITY DEFINER lint warnings | **REVIEWED EXCEPTIONS** | `proofport_create_workspace` and `proofport_set_requirement_review` must be callable by authenticated users. They use an empty search_path and explicit actor/workspace checks. Do not revoke/disable these flows merely to silence the linter. |
+| Malware scanning / content disarm | **NOT IMPLEMENTED** | Select and approve a scanner/provider and data-processing path before customer files are sent outside the project. |
+| Privacy notice / terms / support | **NOT COMPLETE** | Need legal/operator identity, contact details, retention and processing choices, and review. No fabricated company information or contact address has been inserted. |
+| Monitoring / incident response | **NOT COMPLETE** | Monitoring, escalation, support owner and recovery runbooks need setup and drills. |
+| Performance / load testing | **PARTIAL** | Schema and query/index reviews exist; production-like load, concurrency and large-workspace tests remain. |
+| Desktop/mobile real-device acceptance | **PARTIAL** | CI shell and browser-origin smoke checks exist; connected live browser and Android physical-device acceptance have not been performed. |
+| Preview deployment | **BLOCKED BY VERCEL QUOTA** | Last verified Ready deployment is the duplicate-detection branch; the new branch could not deploy because the team hit Vercel's 100 deployment/24h Hobby limit. |
+| Production release | **LOCKED** | No production deployment, paid activation or customer charging performed. |
+
+## Database changes in this delivery
+
+Migration `20261211203749_proofport_checklist_completion_rules` adds only these columns to `public.procurement_checklists`:
+
+- `minimum_completion_percent integer NOT NULL DEFAULT 100`, constrained to 1–100.
+- `include_optional_requirements boolean NOT NULL DEFAULT false`.
+- `allow_expiring_soon boolean NOT NULL DEFAULT false`.
+
+The migration is applied on the connected ProofPort database and matches its recorded migration version. The existing checklist row was verified to retain the strict defaults. The test script `tests/proofport_checklist_completion_rules.sql` creates synthetic Auth/workspace/checklist data and rolls it all back; it was executed successfully. No Commerce/Aivanta schema was changed.
+
+## CI and security checks
+
+GitHub Actions workflow now runs:
+1. `npm audit --audit-level=high`
+2. JavaScript syntax checks and unit tests
+3. Vite production build (not deployment)
+4. Playwright shell smoke tests
+5. Real HTTP-origin app smoke tests
+6. Mocked signup-to-first-business onboarding journey
+
+Run [#48871715226](https://github.com/veerex758/Jumptask-clone/actions/runs/48871715226) had passed dependency audit, syntax/domain tests, production build and browser-shell smoke in the last observation; HTTP-origin and onboarding stages were still running at that observation. Re-check the run after the newest commits.
+
+Supabase security warnings observed:
+- Leaked-password protection disabled due to plan availability.
+- Two authenticated SECURITY DEFINER functions as described above.
+- Performance advisor lists unused indexes, including several on both ProofPort and Commerce objects. No index was removed based only on an unused-index signal in a newly used environment.
+
+## External configuration and owner decisions still required
+
+1. **Email delivery:** complete Resend domain purchase/verification, configure Supabase custom SMTP and redirect allow-list, and test verification, password reset and invitation delivery.
+2. **AI:** configure `GROQ_API_KEY` and optionally a supported model in Supabase Edge Function secrets; then test success, quota exhaustion and provider failure.
+3. **Payments:** approve plan prices and commercial terms, configure Paystack test credentials/webhook secret, test sandbox transactions and webhook retries, reconcile records, then separately authorise production payment activation. No pricing has been invented.
+4. **Malware scanning:** choose a scanner and data-processing arrangement before any third-party transfer of customer files.
+5. **Legal/support:** provide the legal operator name, support contact, privacy/retention choices and reviewed policy text.
+6. **Recovery/operations:** run a disposable-workspace backup restore and recovery drill, configure monitoring/alerting and define incident response.
+7. **Vercel:** wait for existing deployment quota to reset or have the owner decide whether to change Vercel plan. No paid upgrade was made.
+8. **Acceptance:** perform manual duplicate-file checks and real Auth/storage/Android tests using synthetic or redacted files.
+
+## Release decision
+
+**NO-GO for unrestricted public/commercial launch today.** Continue controlled engineering/preview work only. Do not upload highly sensitive customer documents, activate subscriptions, charge customers, merge the draft PR chain, or deploy to Production until the release gates above are resolved and the owner explicitly authorises release.
