@@ -3,9 +3,11 @@ All Supabase calls are mocked; live Auth triggers/RLS are covered by the SQL tes
 No real credentials or users are created by this browser test.
 """
 from __future__ import annotations
-import json, os, shutil, socket, subprocess, tempfile, time, urllib.request
+import io, json, os, shutil, socket, subprocess, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+
+DOCUMENT_BYTES = b"%PDF-1.4\\nProofPort synthetic test document\\n%%EOF\\n"
 
 ROOT=Path(__file__).resolve().parent
 HOST="127.0.0.1"
@@ -62,6 +64,9 @@ def supabase_route(route):
           "user_metadata":{"full_name":"Onboarding Supplier"},"identities":[]
         }))
         return
+    if path.startswith("/storage/v1/object/") and method=="GET":
+        route.fulfill(status=200,content_type="application/pdf",body=DOCUMENT_BYTES,headers={"Cache-Control":"private, max-age=60"})
+        return
     if path.startswith("/rest/v1/"):
         table=path.split("?",1)[0].removeprefix("/rest/v1/")
         if method=="GET":
@@ -74,7 +79,12 @@ def supabase_route(route):
                 {"plan_key":"team","display_name":"Business team","description":"Team plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False},
                 {"plan_key":"consultant","display_name":"Consultant","description":"Consultant plan","amount_minor":None,"currency":"NGN","billing_period_days":30,"is_active":False}
               ],
-              "proofport_payment_attempts":[],"supplier_profiles":[],"documents":[],"activity_records":[],
+              "proofport_payment_attempts":[],"supplier_profiles":[],"documents":[{
+                "id":"doc-proofport-test","workspace_id":WORKSPACE_ID,"name":"CAC-certificate.pdf","size_bytes":len(DOCUMENT_BYTES),
+                "mime_type":"application/pdf","category":"Business registration","issuer":"Corporate Affairs Commission",
+                "issue_date":"2026-01-01","expiry_date":"2027-06-30","note":"","storage_path":WORKSPACE_ID+"/doc-proofport-test/CAC-certificate.pdf",
+                "created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"
+              }],"activity_records":[],
               "procurement_checklists":[],"procurement_requirements":[],"checklist_requirement_documents":[]
             }.get(table,[])
             route.fulfill(status=200,content_type="application/json",body=json.dumps(rows))
@@ -140,10 +150,45 @@ try:
         assert saved["business_name"]=="Northstar Office Supplies Ltd"
         assert saved["registration_ref"]=="RC-ONBOARD-2026"
         assert saved["offering"]=="Office stationery and procurement supplies"
+
+        # Exercise the new buyer-specific ZIP export using one private source file
+        # mapped to two requirements. The export must include the file only once.
+        page.locator(".nav button[data-page='checklists']").click()
+        page.locator("#c-buyer").fill("Northstar Buyer")
+        page.locator("#c-opportunity").fill("2027 supplier prequalification")
+        page.locator("#c-source").fill("https://buyer.example.invalid/supplier-notice")
+        page.locator("#c-reviewed").fill("2026-12-11")
+        page.locator("#c-requirements").fill("CAC registration evidence\nCompany registration proof")
+        page.locator("#checklist-form button[type='submit']").click()
+        page.wait_for_function("document.querySelectorAll('[data-map-requirement]').length === 2",timeout=15000)
+        for selector in page.locator("[data-map-requirement]").all():
+            selector.select_option("doc-proofport-test")
+        page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=15000)
+
+        page.on("dialog",lambda dialog:dialog.accept())
+        with page.expect_download(timeout=20000) as download_info:
+            page.locator("[data-download-pack]").click()
+        download=download_info.value
+        archive_path=tempfile.NamedTemporaryFile(suffix=".zip",delete=False).name
+        download.save_as(archive_path)
+        with zipfile.ZipFile(archive_path) as archive:
+            names=archive.namelist()
+            assert "INDEX.txt" in names,names
+            assert "requirements.csv" in names,names
+            document_entries=[name for name in names if name.startswith("documents/")]
+            assert len(document_entries)==1, f"Expected one deduplicated original file, got {document_entries}"
+            assert archive.read(document_entries[0])==DOCUMENT_BYTES, "Original document bytes must be preserved"
+            index=archive.read("INDEX.txt").decode("utf-8")
+            assert "has not independently authenticated" in index.lower()
+            rows=archive.read("requirements.csv").decode("utf-8").splitlines()
+            assert len(rows)==3, rows
+            assert rows[1].split(",")[-1]==rows[2].split(",")[-1], "Both requirements should point to the same included original"
+
+        assert any(method=="GET" and path.startswith("/storage/v1/object/") for method,path in requests_seen)
         assert any(path.startswith("/auth/v1/signup") for _,path in requests_seen)
         assert any(method=="GET" and path.startswith("/rest/v1/workspace_members") for method,path in requests_seen)
         assert not errors,errors
-        print("PASS signup-to-first-business browser flow: signup, starter workspace, free plan, profile save and workspace-scoped persistence")
+        print("PASS signup-to-first-business browser flow and buyer submission ZIP export: private download, original-byte preservation, requirement index and document deduplication")
         browser.close()
 finally:
     process.terminate()
