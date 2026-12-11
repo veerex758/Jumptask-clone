@@ -98,7 +98,7 @@ env=os.environ.copy()
 env["VITE_SUPABASE_URL"]=SUPABASE_ORIGIN
 env["VITE_SUPABASE_PUBLISHABLE_KEY"]="sb_publishable_onboarding_browser_test_only"
 log_file=tempfile.TemporaryFile(mode="w+t")
-process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort"],cwd=ROOT,env=env,stdout=log_file,stderr=subprocess.STDOUT,text=True)
+process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort","--bypass-lock"],cwd=ROOT,env=env,stdout=log_file,stderr=subprocess.STDOUT,text=True)
 try:
     wait_for_server(process)
     with sync_playwright() as playwright:
