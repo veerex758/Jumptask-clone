@@ -506,8 +506,8 @@ window.startProofPortApp = async (supabase, user) => {
     const host=$('#passport-issuance-list');if(!host)return;
     const canRevoke=['owner','admin'].includes(activeRole);
     host.innerHTML=passports.length?passports.map(passport=>`<div class="provenance-row"><span><b>${escapeHtml(passport.passport_number)}</b><small style="display:block;color:#77839a;margin-top:3px">Issued ${fmtDate(String(passport.issued_at).slice(0,10))}${passport.revoked_at?' · Revoked '+fmtDate(String(passport.revoked_at).slice(0,10)):''}</small>${passport.revoke_reason?`<small style="display:block;color:#77839a">${escapeHtml(passport.revoke_reason)}</small>`:''}</span><span style="display:flex;align-items:center;gap:8px"><i class="pill ${passport.status==='active'?'current':'expired'}">${passport.status==='active'?'Active':'Revoked'}</i><button class="btn small" data-print-issued-passport="${passport.id}">Print snapshot</button>${canRevoke&&passport.status==='active'?`<button class="btn small danger" data-revoke-passport="${passport.id}">Revoke</button>`:''}</span></div>`).join(''):'<p>No Vendor Passport has been issued for this workspace yet.</p>';
-    $('[data-revoke-passport]').forEach(button=>button.addEventListener('click',()=>revokePassport(button.dataset.revokePassport)));
-    $('[data-print-issued-passport]').forEach(button=>button.addEventListener('click',()=>printIssuedPassport(button.dataset.printIssuedPassport)));
+    $$('[data-revoke-passport]').forEach(button=>button.addEventListener('click',()=>revokePassport(button.dataset.revokePassport)));
+    $$('[data-print-issued-passport]').forEach(button=>button.addEventListener('click',()=>printIssuedPassport(button.dataset.printIssuedPassport)));
   }
   function printIssuedPassport(passportId){
     const passport=passports.find(item=>item.id===passportId);if(!passport)return;
