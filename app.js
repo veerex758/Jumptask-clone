@@ -50,7 +50,7 @@ window.startProofPortApp = async (supabase, user) => {
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     availablePlans=planRows;
     recentPaymentAttempts=paymentRows;
-    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,versionRows,notificationRows,passportRows]=await Promise.all([
+    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,passportRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
       checked(supabase.from('activity_records').select('*').eq('workspace_id',workspaceId),'Activity records'),
@@ -58,6 +58,7 @@ window.startProofPortApp = async (supabase, user) => {
       checked(supabase.from('procurement_requirements').select('*').eq('workspace_id',workspaceId).order('sort_order'),'Checklist requirements'),
       checked(supabase.from('checklist_requirement_documents').select('*').eq('workspace_id',workspaceId),'Document mappings'),
       checked(supabase.from('proofport_requirement_reviews').select('*').eq('workspace_id',workspaceId),'Requirement review overrides'),
+      checked(supabase.from('proofport_requirement_review_events').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Requirement review audit history'),
       checked(supabase.from('proofport_document_versions').select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at').eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history'),
       checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications'),
       checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
@@ -66,6 +67,8 @@ window.startProofPortApp = async (supabase, user) => {
     const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
     const mappedByRequirement=new Map(mappingRows.map(m=>[m.requirement_id,m.document_id]));
     const reviewsByRequirement=new Map(reviewRows.map(r=>[r.requirement_id,r]));
+    const reviewEventsByRequirement=new Map();
+    for(const event of reviewEventRows){if(!reviewEventsByRequirement.has(event.requirement_id))reviewEventsByRequirement.set(event.requirement_id,[]);reviewEventsByRequirement.get(event.requirement_id).push(event)}
     const reqsByChecklist=new Map();
     for(const req of requirementRows){
       if(!reqsByChecklist.has(req.checklist_id))reqsByChecklist.set(req.checklist_id,[]);
@@ -75,7 +78,8 @@ window.startProofPortApp = async (supabase, user) => {
         isMandatory:req.is_mandatory!==false,validityRule:req.validity_rule||'',
         additionalConditions:req.additional_conditions||'',
         manualOverrideStatus:review?.status||null,manualOverrideReason:review?.reason||'',
-        manualReviewedAt:review?.reviewed_at||null
+        manualReviewedAt:review?.reviewed_at||null,
+        reviewHistory:reviewEventsByRequirement.get(req.id)||[]
       });
     }
     state={
