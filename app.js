@@ -18,6 +18,8 @@ window.startProofPortApp = async (supabase, user) => {
   let availableWorkspaces=[];
   let activeRole='owner';
   let activePlan={plan_key:'free',status:'free',current_period_end:null};
+  let availablePlans=[];
+  let recentPaymentAttempts=[];
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
@@ -35,8 +37,14 @@ window.startProofPortApp = async (supabase, user) => {
     workspaceId=selectedMembership.id;
     activeRole=selectedMembership.role;
     if(storedWorkspaceId!==workspaceId)localStorage.setItem(workspacePreferenceKey,workspaceId);
-    const subscriptionRows=await checked(supabase.from('proofport_subscriptions').select('plan_key,status,current_period_end').eq('workspace_id',workspaceId).limit(1),'Workspace plan');
+    const [subscriptionRows,planRows,paymentRows]=await Promise.all([
+      checked(supabase.from('proofport_subscriptions').select('plan_key,status,current_period_end').eq('workspace_id',workspaceId).limit(1),'Workspace plan'),
+      checked(supabase.from('proofport_plan_catalog').select('plan_key,display_name,description,amount_minor,currency,billing_period_days,is_active').order('plan_key'),'Plan catalogue'),
+      checked(supabase.from('proofport_payment_attempts').select('reference,plan_key,amount_minor,currency,status,created_at,period_end').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(5),'Recent payment attempts'),
+    ]);
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
+    availablePlans=planRows;
+    recentPaymentAttempts=paymentRows;
     const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
@@ -420,13 +428,34 @@ window.startProofPortApp = async (supabase, user) => {
   function renderBilling(){
     const plan=(activePlan.plan_key||'free').toLowerCase();
     const status=(activePlan.status||'free').replaceAll('_',' ');
-    const names={free:'Founding pilot',supplier:'Supplier',team:'Business team',consultant:'Consultant'};
     const current=$('#billing-current-plan');
-    if(current)current.textContent=names[plan]||'Founding pilot';
+    if(current)current.textContent=({free:'Founding pilot',supplier:'Supplier',team:'Business team',consultant:'Consultant'})[plan]||'Founding pilot';
     const stateLabel=$('#billing-status');
     if(stateLabel)stateLabel.textContent=status==='free'?'No paid subscription':status.charAt(0).toUpperCase()+status.slice(1);
     const period=$('#billing-period-end');
     if(period)period.textContent=activePlan.current_period_end?fmtDate(activePlan.current_period_end.slice(0,10)):'Not scheduled';
+    const host=$('#billing-plans');
+    if(host){
+      host.innerHTML=availablePlans.map(item=>{
+        const amount=Number(item.amount_minor);
+        const priced=item.is_active&&Number.isSafeInteger(amount)&&amount>0;
+        let price='Pricing not configured';
+        if(priced){
+          try{price=new Intl.NumberFormat('en-NG',{style:'currency',currency:item.currency,maximumFractionDigits:0}).format(amount/100)+` / ${item.billing_period_days} days`}
+          catch{price=`${item.currency} ${(amount/100).toLocaleString()} / ${item.billing_period_days} days`}
+        }
+        const already=activePlan.plan_key===item.plan_key&&activePlan.status==='active'&&activePlan.current_period_end&&new Date(activePlan.current_period_end).getTime()>Date.now();
+        return `<article class="billing-card"><span class="pill ${priced?'current':'self'}">${priced?'Available in configured mode':'Not enabled'}</span><h3>${escapeHtml(item.display_name)}</h3><p>${escapeHtml(item.description||'ProofPort supplier tools.')}</p><b>${escapeHtml(price)}</b><button class="btn ${priced?'primary':''} small" style="margin-top:12px;width:100%;justify-content:center" data-buy-plan="${escapeHtml(item.plan_key)}" ${!priced||already||!['owner','admin'].includes(activeRole)?'disabled':''}>${already?'Current plan active':priced?'Continue to secure checkout':'Price not approved yet'}</button></article>`;
+      }).join('');
+    }
+    const attempts=$('#billing-attempts');
+    if(attempts){
+      attempts.innerHTML=recentPaymentAttempts.length?recentPaymentAttempts.map(item=>{
+        const amount=new Intl.NumberFormat('en-NG',{style:'currency',currency:item.currency||'NGN',maximumFractionDigits:0}).format(Number(item.amount_minor||0)/100);
+        const label=item.status==='succeeded'?'Paid':item.status==='pending'?'Awaiting provider confirmation':item.status==='failed'?'Failed':'Expired';
+        return `<div class="provenance-row"><span>${escapeHtml(item.plan_key)} · ${fmtDate(item.created_at.slice(0,10))}<small style="display:block;color:#77839a;margin-top:3px">${escapeHtml(item.reference)}</small></span><b>${escapeHtml(amount)} · ${escapeHtml(label)}</b></div>`;
+      }).join(''):'<p>No payment attempts yet.</p>';
+    }
   }
   $('#workspace-select')?.addEventListener('change',event=>{
     if(!availableWorkspaces.some(item=>item.id===event.target.value))return;
@@ -447,6 +476,22 @@ window.startProofPortApp = async (supabase, user) => {
       window.location.reload();
     }catch(error){toast(`Could not create business: ${error.message}`);button.disabled=false}
   });
+  $('#billing-plans')?.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-buy-plan]');
+    if(!button)return;
+    if(!['owner','admin'].includes(activeRole)){toast('Only the workspace owner or admin can manage billing.');return}
+    const planKey=button.dataset.buyPlan;
+    const plan=availablePlans.find(item=>item.plan_key===planKey);
+    if(!plan||!plan.is_active||!(Number(plan.amount_minor)>0)){toast('This plan is not priced or enabled yet.');return}
+    button.disabled=true;const previousText=button.textContent;button.textContent='Preparing secure checkout…';
+    try{
+      const {data,error}=await supabase.functions.invoke('paystack-initialize',{body:{workspaceId,planKey}});
+      if(error||!data?.authorization_url)throw error||new Error(data?.error||'Paystack checkout was not initialized');
+      const checkoutUrl=new URL(data.authorization_url);
+      if(checkoutUrl.protocol!=='https:'||checkoutUrl.hostname!=='checkout.paystack.com')throw new Error('The checkout URL did not pass host validation');
+      window.location.assign(checkoutUrl.toString());
+    }catch(error){toast(error.message||'Checkout could not be started.');button.disabled=false;button.textContent=previousText}
+  });
   $('#assistant-form')?.addEventListener('submit',async event=>{
     event.preventDefault();
     const question=$('#assistant-question').value.trim();
@@ -463,6 +508,19 @@ window.startProofPortApp = async (supabase, user) => {
     }finally{submit.disabled=false}
   });
   render();
+  const returnedParams=new URLSearchParams(location.search);
+  const returnedReference=returnedParams.get('reference')||returnedParams.get('trxref');
+  if(returnedReference){
+    const attempt=recentPaymentAttempts.find(item=>item.reference===returnedReference);
+    const notice=$('#billing-checkout-message');
+    if(notice)notice.textContent=attempt?.status==='succeeded'
+      ? 'Payment verified. Your workspace plan is active.'
+      : attempt?.status==='failed'
+        ? 'The payment attempt was not completed. No plan was activated.'
+        : 'Payment return received. ProofPort activates paid plans only after the signed Paystack webhook confirms the transaction.';
+    returnedParams.delete('reference');returnedParams.delete('trxref');
+    history.replaceState({},'',location.pathname+(returnedParams.toString()?'?'+returnedParams.toString():'')+location.hash);
+  }
   setSyncStatus('Connected');
   if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 };

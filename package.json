@@ -1,6 +1,6 @@
 {
   "name": "proofport",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "engines": { "node": ">=22.12.0" },
   "type": "module",
@@ -9,7 +9,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "check": "node --check app.js && node --check src/main.js && node --check src/domain.js && node --check sw.js",
+    "check": "node --check app.js && node --check src/main.js && node --check src/domain.js && node --check src/paystack-signature.js && node --check sw.js",
     "test:unit": "node --test tests/*.test.js",
     "test:smoke": "python3 browser_smoke_test.py",
     "test": "npm run check && npm run test:unit && npm run build && npm run test:smoke",

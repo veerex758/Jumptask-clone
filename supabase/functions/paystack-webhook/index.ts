@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { verifyPaystackWebhookSignature } from "../../../src/paystack-signature.js";
+import { verifyPaystackWebhookSignature } from "./paystack-signature.ts";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
