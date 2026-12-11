@@ -130,7 +130,7 @@ if (!supabaseUrl || !supabasePublishableKey) {
 
   forgotPasswordButton.addEventListener('click', async () => {
     const email = document.querySelector('#auth-email').value.trim().toLowerCase();
-    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       showMessage('Enter the email address for your account first.', true);
       document.querySelector('#auth-email').focus();
       return;
