@@ -227,7 +227,7 @@ try:
         # Issue and permanently revoke a persisted Vendor Passport snapshot.
         page.locator(".nav button[data-page='passport']").click()
         page.locator("#issue-passport").click()
-        page.get_by_text("PP-TEST-646464646464").wait_for(state="visible",timeout=15000)
+        page.locator("#passport-issuance-list").get_by_text("PP-TEST-646464646464",exact=True).wait_for(state="visible",timeout=15000)
         assert issued_passports and issued_passports[0]["status"]=="active"
         page.locator("[data-revoke-passport]").click()
         page.get_by_text("Revoked",exact=True).wait_for(state="visible",timeout=15000)
