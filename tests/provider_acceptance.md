@@ -50,3 +50,18 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 - Real Paystack API checkout and webhook delivery remain unverified until test credentials and approved prices are configured.
 - Recurring automatic billing, refunds, invoices, cancellation, and tax receipts are not in this integration.
 - Production deployment remains a separately approved action.
+
+## Supplier lifecycle and team membership acceptance
+
+- [ ] With two synthetic accounts, confirm signup creates a profile, starter workspace, owner membership and default free plan.
+- [ ] Confirm an owner can create a second workspace and only their own memberships appear in the workspace selector.
+- [ ] Confirm a non-owner cannot invite/manage team members; owners/admins can list members; only owner can assign admin; admin cannot modify owner or another admin.
+- [ ] Confirm new-user invite email is delivered through configured Supabase Auth SMTP and the invite redirect returns to the correct app host.
+- [ ] Upload a document, replace it at a new private path, verify version increments, download an earlier version and restore it as a new current version.
+- [ ] Run tests/proofport_lifecycle.sql in a rollback-only session; expect version=2, two history rows, passport revoked, zero cross-tenant rows, worker queue not selectable by authenticated and the expected in-app expiry alert.
+- [ ] Confirm the scheduled proofport-expiry-notification-worker job is active and runs daily. Confirm in-app notifications can be marked read/dismissed by their own user only.
+- [ ] Issue a Vendor Passport, verify the snapshot is immutable, revoke it as owner/admin, and confirm it remains as a revoked audit record.
+- [ ] Export a full ZIP backup, inspect backup.json and original files, restore it to a test workspace, and verify records/checklists/document mappings are remapped correctly.
+- [ ] Enable leaked-password protection in Supabase Auth. Keep real sensitive files out of pilot until malware scanning/content disarm and independent review are completed.
+
+The browser onboarding suite uses mocked Supabase APIs; it is not a substitute for a real signed-in browser run with two real test accounts and test files.
