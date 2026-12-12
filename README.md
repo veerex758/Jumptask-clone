@@ -187,3 +187,8 @@ The public landing page includes a factual FAQ about matching, Vendor Passport l
 ### Configurable expiry reminder windows
 
 Workspace members can select their own document expiry reminders: 90, 60, 30, 14, 7, 3 or 1 day(s) before expiry, and/or on the expiry date. Up to eight distinct windows (0–365 days) are allowed; an empty selection disables reminders for that member. Existing users retain the previous 30-day, 7-day and expiry-day defaults. The scheduled database worker builds the union of the workspace members' windows but filters each notification to the recipient's own saved preferences.
+
+
+### CSV import/export regression coverage
+
+The CSV import parser, DD/MM/YYYY/ISO date normaliser, duplicate fingerprint builder and spreadsheet-safe CSV cell exporter are isolated in `src/csv-import.js`. Node tests cover quoted commas/newlines/doubled quotes, malformed quoting, blank rows, the 20,000-row cap, impossible dates, duplicate matching and formula-prefix neutralisation. The app uses these same tested helpers for CSV import and export.
