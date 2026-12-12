@@ -101,3 +101,12 @@ No actual Resend email has been sent from the current build. The queue schema an
 - [ ] Confirm the worker sends a stable per-delivery `Idempotency-Key` to Resend and persists the last provider-attempt timestamp before each send.
 - [ ] Confirm ambiguous sends can be retried only within a 23-hour safety window, shorter than Resend's documented 24-hour idempotency-key retention.
 - [ ] Confirm stale uncertain sends are moved to terminal operator review instead of being automatically resent or manually replayed after the idempotency window.
+
+
+### Final send-boundary checks
+
+- [ ] Change the email preference to off after a queue item is claimed but before the provider call; confirm the final database gate changes the job to `suppressed` and sends nothing.
+- [ ] Change the account email after claim; confirm the worker uses the current profile email returned by the final gate rather than the stale address from its claim snapshot.
+- [ ] Confirm the sender attempt timestamp is written before the provider call. Any ambiguous request older than 23 hours must move to operator review and cannot be automatically resent or manually replayed.
+
+The database regression for these controls passed using synthetic rows and rollback. External email delivery remains unconfigured.
