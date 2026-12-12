@@ -77,7 +77,7 @@ function csvCell(value) {
   let text = String(value ?? '');
   // Quoting alone does not prevent spreadsheet applications from evaluating formulas.
   // Keep numeric values (including negative day counts) numeric, but prefix untrusted text.
-  if (!isFiniteNumber && /^[\\u0000-\\u0020\\uFEFF]*[=+\\-@]/.test(text)) text = "'" + text;
+  if (!isFiniteNumber && /^[\u0000-\u0020\uFEFF]*[=+\-@]/.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
