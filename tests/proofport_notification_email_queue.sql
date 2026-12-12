@@ -80,6 +80,9 @@ begin
 
   v_result := public.proofport_mark_notification_email_retry(v_job.delivery_id,'Synthetic transient Resend failure',30);
   if v_result->>'status' <> 'queued' then raise exception 'Transient email failure was not queued for retry'; end if;
+  update public.proofport_notification_deliveries
+  set next_attempt_at=now()
+  where id=v_job.delivery_id;
 
   select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
   if not found or v_job.attempt_count <> 3 then raise exception 'Queued email retry could not be claimed'; end if;
