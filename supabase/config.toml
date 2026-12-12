@@ -1,3 +1,5 @@
+project_id = "proofport-local-regression"
+
 [functions.paystack-webhook]
 # Paystack does not send a Supabase user JWT. The handler authenticates each
 # request by verifying the Paystack-Signature HMAC before persisting a receipt.
