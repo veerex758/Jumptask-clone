@@ -126,3 +126,27 @@ The latest Ready Preview on this feature branch is an earlier commit (`3cbc978..
 ## Release decision
 
 **NO-GO for unrestricted public/commercial launch today.** Continue controlled engineering/preview work only. Do not upload highly sensitive customer documents, activate subscriptions, charge customers, merge the draft PR chain, or deploy to Production until the release gates above are resolved and the owner explicitly authorises release.
+
+
+## Consolidated acceptance and recovery work (2026-12-12)
+
+Working branch: `feature/proofport-full-acceptance` (PR #4 draft, targets the checklist-completeness branch). This branch adds a single `npm run test:all` / `npm test` command. CI now includes dependency audit, Deno checks for all six ProofPort Edge Function entrypoints, full Node unit tests, Vite production build, Chromium desktop/mobile shell smoke checks, HTTP-origin browser checks and the mocked signup-to-first-business journey.
+
+The full baseline SQL suite (17 existing rollback/read-only tests) was executed against the designated ProofPort project. New rollback SQL tests also passed for Paystack lease claim, active-lease duplicate protection, stale-lease recovery, retry exhaustion and operator replay; and for email-only notification preferences, email queue leasing, retry/dead-letter/replay and sent-state persistence. The synthetic email test used an `.invalid` address and did not send a message. The security catalog test confirms the new email-delivery table has RLS, explicit authenticated deny, no authenticated table privileges and service-role-only queue functions.
+
+Applied additive ProofPort-only migrations:
+- `20261212100000_proofport_webhook_recovery_leases`
+- `20261212101000_proofport_webhook_replay_attempt_floor`
+- `20261212102000_proofport_notification_email_delivery`
+
+Added code:
+- `supabase/functions/paystack-webhook-recovery/index.ts` for leased scheduled Paystack retry/recovery.
+- `supabase/functions/proofport-email-delivery/index.ts` for opt-in Resend notification delivery with provider idempotency and bounded retries.
+- Edge Function source is **not deployed** and no external email/payment requests were made.
+- Current Paystack webhook deployed in Supabase is still older than the new branch source. The live endpoint has not been replaced.
+- Supabase currently has `pg_cron` and Vault but no `pg_net` extension and no ProofPort Vault secrets; therefore neither the Paystack recovery worker nor Resend delivery worker is scheduled. The existing expiry-notification cron remains active.
+- No Auth SMTP, Groq API key or Paystack test secrets were configured.
+
+The branch Preview is currently buildable and CI is configured to run the comprehensive local suite, but a green mocked browser journey is not equivalent to live sign-up/email, storage, provider, or Android device acceptance. No real customer records, sensitive documents, paid plan activation or payment were used.
+
+Current launch decision remains **NO-GO** until provider secrets/sender DNS, actual signed-in end-to-end acceptance, payment sandbox, malware scanning decision, legal/support content, independent review, operations/recovery drills and owner approval gates are met.
