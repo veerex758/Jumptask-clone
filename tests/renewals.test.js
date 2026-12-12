@@ -44,3 +44,14 @@ test('CSV export escapes quotes and includes a UTF-8 BOM and headers', () => {
   assert.match(csv, /"Tax ""Clearance"""/);
   assert.match(csv, /"Due soon"/);
 });
+
+test('renewal CSV neutralises spreadsheet formulas without stringifying numeric day counts', () => {
+  const csv = renewalTasksToCsv([
+    { name: '=HYPERLINK("https://bad.example")', category: '  +SUM(1,2)', issuer: '-1+cmd', expiryDate: '2026-12-25', daysUntil: -71, status: '@SUM(1,2)', action: 'Review renewal' },
+  ]);
+  assert.match(csv, /"'=HYPERLINK/);
+  assert.match(csv, /"'  \\+SUM/);
+  assert.match(csv, /"'-1\\+cmd"/);
+  assert.match(csv, /"'-@SUM|"'@SUM/);
+  assert.match(csv, /"-71"/);
+});
