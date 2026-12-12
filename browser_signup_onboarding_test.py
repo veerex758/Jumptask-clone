@@ -424,6 +424,19 @@ try:
         # Verify the real browser client sends a recovery request to Supabase
         # and presents a non-enumerating success message. Delivery depends on
         # the configured Supabase Auth SMTP provider.
+        # Verify the authenticated workspace Help Centre and its navigation shortcuts.
+        page.locator(".nav button[data-page='help']").click()
+        assert page.locator("#page-help").is_visible()
+        assert page.locator("#page-help").locator(".public-faq-list details").count() >= 5
+        page.locator("#page-help [data-goto='vault']").click()
+        assert page.locator("#page-vault").is_visible()
+        page.locator(".nav button[data-page='help']").click()
+        page.locator("#page-help [data-goto='checklists']").click()
+        assert page.locator("#page-checklists").is_visible()
+        page.locator(".nav button[data-page='help']").click()
+        page.locator("#page-help [data-goto='passport']").click()
+        assert page.locator("#page-passport").is_visible()
+
         recovery_page=browser.new_page(viewport={"width":390,"height":844})
         recovery_page.route(f"{SUPABASE_ORIGIN}/**",supabase_route)
         recovery_page.goto(BASE_URL,wait_until="networkidle",timeout=30000)
@@ -465,7 +478,7 @@ try:
         recovery_page.close()
 
         assert not errors,errors
-        print("PASS signup, password-reset request, workspace membership, profile save, private document upload, procurement pack export, Vendor Passport issue/revoke, and full ZIP backup/restore")
+        print("PASS signup, password-reset request, workspace membership, profile save, private document upload, procurement pack export, Vendor Passport issue/revoke, full ZIP backup/restore, and Help Centre navigation")
         browser.close()
 finally:
     process.terminate()
