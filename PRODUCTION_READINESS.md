@@ -205,3 +205,8 @@ New migrations `20261212106000_proofport_configurable_expiry_alert_windows` and 
 ## CSV import/export unit coverage (12 December 2026)
 
 Refactored the app's CSV parser, date normaliser, duplicate fingerprint and safe exporter cell encoding into `src/csv-import.js`, and added `tests/csv-import.test.js`. The one-command unit suite now directly exercises the same functions called by the app. Tests cover quoting/commas/multiline/doubled quotes, unmatched quotes, blank lines, 20,000-row limit, strict ISO and DD/MM/YYYY validation, duplicate matching across reference/non-reference records, and spreadsheet formula neutralisation. The full CI workflow is running on the commit containing this change; report its result separately when available.
+
+
+## Consolidated database regression runner (12 December 2026)
+
+All 20 SQL regression scripts are now concatenated, in their existing order and with their original transaction boundaries, in `tests/proofport_full_regression.sql`. The combined 92.7 KB script was executed once against the designated ProofPort project; it completed without SQL exceptions and returned the final configurable expiry-window assertions. A safe psql wrapper `tests/run-proofport-db-regressions.sh` and npm scripts `test:db` and `test:full` were added. To run both application and database suites on an operator workstation use `PROOFPORT_DATABASE_URL=<direct ProofPort DB connection> npm run test:full`; the URL is read only from the environment, is never echoed or committed, and must never be a publishable/browser key. GitHub Actions continues to run the app suite without any production DB credentials.
