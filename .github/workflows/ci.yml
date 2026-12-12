@@ -41,3 +41,36 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run the complete ProofPort automated test suite
         run: npm run test:all
+
+  database-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+        with:
+          version: latest
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Start isolated local Supabase stack
+        run: supabase start
+      - name: Rebuild local database from committed migrations
+        run: supabase db reset --local --no-seed
+      - name: Run synthetic rollback-only SQL regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_url="$(supabase status -o env | sed -n 's/^DB_URL=//p' | tr -d '"')"
+          if [[ -z "$db_url" ]]; then
+            echo "Supabase CLI did not return DB_URL." >&2
+            exit 1
+          fi
+          PROOFPORT_DATABASE_URL="$db_url" npm run test:db
+      - name: Stop isolated local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true
