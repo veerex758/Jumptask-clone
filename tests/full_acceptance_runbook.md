@@ -7,7 +7,7 @@ Use this sequence when the current feature branch has a Ready Preview. It is des
 Run once from the repository root:
 
 ```bash
-npm ci
+npm install --no-audit --no-fund
 npm run test:all
 ```
 
