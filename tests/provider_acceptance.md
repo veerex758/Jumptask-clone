@@ -129,3 +129,15 @@ The database regression for these controls passed using synthetic rows and rollb
 - [ ] Confirm repeated worker runs do not create duplicate reminders for the same member/document/window/expiry date.
 
 The rollback database regression for per-member windows passed; actual scheduled production notification delivery still requires the worker configuration described above.
+
+
+### CSV import acceptance
+
+- [ ] Import a synthetic CSV with quoted commas, embedded line breaks and doubled quote characters.
+- [ ] Confirm a valid record is imported and malformed date/amount/type rows are skipped with an accurate count.
+- [ ] Confirm same-reference and same-content suspected duplicates are flagged for confirmation.
+- [ ] Confirm a different workspace currency is rejected rather than silently converted.
+- [ ] Confirm spreadsheet formula prefixes are neutralised in exported files.
+- [ ] Confirm over-5 MB files and over-20,000-row input are rejected.
+
+The shared parser, normaliser, fingerprint and safe CSV exporter helpers have automated unit tests in the one-command CI suite. Real workspace CSV import still needs acceptance in a fresh Preview.
