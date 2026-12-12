@@ -166,3 +166,14 @@ The migration set adds private version history, immutable Vendor Passport snapsh
 ## Duplicate document detection
 
 Before a new evidence file or business-record attachment is accepted, ProofPort calculates a SHA-256 digest and compares it with same-size files already stored in the active workspace. Existing private files are downloaded only when their size matches the incoming file, and their digests are cached for the current browser session. Matching content is rejected even when filenames differ. The comparison is workspace-scoped and does not send document bytes to an external service. Existing fingerprints are persisted as private document metadata when inspected, and PostgreSQL enforces a unique fingerprint per workspace to prevent concurrent duplicate uploads. The browser check remains an early usability safeguard.
+
+
+### Final reliability hardening (12 December 2026)
+
+The applied ProofPort-only migrations now include:
+- `20261212100000_proofport_webhook_recovery_leases` and `20261212101000_proofport_webhook_replay_attempt_floor` for atomic Paystack claims, leases, stale recovery and bounded operator replay.
+- `20261212102000_proofport_notification_email_delivery` for independent in-app/email preferences and a private durable Resend delivery queue.
+- `20261212103000_proofport_email_idempotency_window` and `20261212104000_proofport_notification_send_gate` for the 23-hour resend-safety window and final opt-in/current-address check before sending.
+- `20261212105000_proofport_jwt_role_claim_checks` replaces deprecated role helper checks in ProofPort service-only privileged functions with the signed JWT role claim. A live catalog query now finds no ProofPort `SECURITY DEFINER` function still using `auth.role()`.
+
+All 19 ProofPort SQL regression scripts were re-run after this hardening. The email queue test confirms opt-out after worker claim suppresses send and expired uncertain sends cannot be replayed after the provider idempotency window. The new workers remain source-only until external secrets are configured and the functions are deployed/scheduled.
