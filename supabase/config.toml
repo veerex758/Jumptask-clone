@@ -2,3 +2,7 @@
 # This endpoint is invoked only by the service-role scheduler. The handler
 # performs an exact service-key check before claiming any recovery work.
 verify_jwt = false
+
+[functions.proofport-email-delivery]
+# The handler performs a strict service-role bearer check before claiming queued email.
+verify_jwt = false
