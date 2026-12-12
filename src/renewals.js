@@ -73,7 +73,11 @@ export function buildRenewalTasks(documents = [], todayISO, horizonDays = 90) {
 }
 
 function csvCell(value) {
-  const text = String(value ?? '');
+  const isFiniteNumber = typeof value === 'number' && Number.isFinite(value);
+  let text = String(value ?? '');
+  // Quoting alone does not prevent spreadsheet applications from evaluating formulas.
+  // Keep numeric values (including negative day counts) numeric, but prefix untrusted text.
+  if (!isFiniteNumber && /^[\\u0000-\\u0020\\uFEFF]*[=+\\-@]/.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
