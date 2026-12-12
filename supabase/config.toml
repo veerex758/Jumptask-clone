@@ -1,3 +1,10 @@
+[functions.paystack-webhook]
+# Paystack does not send a Supabase user JWT. The handler authenticates each
+# request by verifying the Paystack-Signature HMAC before persisting a receipt.
+# Keep this endpoint public at the platform layer only; do not remove the
+# in-handler Paystack signature verification.
+verify_jwt = false
+
 [functions.paystack-webhook-recovery]
 # This endpoint is invoked only by the service-role scheduler. The handler
 # performs an exact service-key check before claiming any recovery work.
