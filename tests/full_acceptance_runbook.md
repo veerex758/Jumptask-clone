@@ -49,3 +49,8 @@ Report each area as one of:
 - BLOCKED
 
 A green automated test suite does not by itself establish live email, AI, payment, malware scanning, external notification, legal or production readiness.
+
+
+### Public FAQ and Help Centre checks
+
+The responsive shell test also verifies that the public FAQ and Plans sections render, that pricing copy states live charges are disabled, and that the signed-in Help Centre and its navigation entry exist at desktop/tablet/mobile widths. The mocked onboarding browser test opens Help & Support and exercises shortcuts to the evidence vault, buyer checklists and Vendor Passport. The Vite HTTP-origin test checks the same page sections exist in the served document. These are UI/navigation checks, not real customer support delivery or a deployed Preview acceptance test.
