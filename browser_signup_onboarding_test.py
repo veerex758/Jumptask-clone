@@ -424,6 +424,16 @@ try:
         # Verify the real browser client sends a recovery request to Supabase
         # and presents a non-enumerating success message. Delivery depends on
         # the configured Supabase Auth SMTP provider.
+        # Verify per-member configurable expiry windows in the signed-in notification page.
+        page.locator(".nav button[data-page='notifications']").click()
+        assert page.locator("#page-notifications").is_visible()
+        expiry_days=page.locator("#notification-expiry-days [data-expiry-alert-day]")
+        assert expiry_days.count()==8
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day='30']").is_checked()
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day='7']").is_checked()
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day='0']").is_checked()
+        assert not page.locator("#notification-expiry-days [data-expiry-alert-day='14']").is_checked()
+
         # Verify the authenticated workspace Help Centre and its navigation shortcuts.
         page.locator(".nav button[data-page='help']").click()
         assert page.locator("#page-help").is_visible()
@@ -478,7 +488,7 @@ try:
         recovery_page.close()
 
         assert not errors,errors
-        print("PASS signup, password-reset request, workspace membership, profile save, private document upload, procurement pack export, Vendor Passport issue/revoke, full ZIP backup/restore, and Help Centre navigation")
+        print("PASS signup, password-reset request, workspace membership, profile save, private document upload, procurement pack export, Vendor Passport issue/revoke, full ZIP backup/restore, configurable expiry-alert defaults, and Help Centre navigation")
         browser.close()
 finally:
     process.terminate()
