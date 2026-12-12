@@ -121,7 +121,7 @@ begin
   ) values (
     current_setting('proofport.email.workspace')::uuid,
     '97979797-9797-4979-8979-979797979797',
-    'synthetic_window_test','Idempotency window test','No message is sent by this regression.',false
+    'document_uploaded','Idempotency window test','No message is sent by this regression.',false
   );
   insert into public.proofport_notification_deliveries(
     notification_id,workspace_id,user_id
@@ -129,7 +129,7 @@ begin
   select id,workspace_id,user_id
   from public.proofport_notifications
   where user_id='97979797-9797-4979-8979-979797979797'
-    and notification_type='synthetic_window_test';
+    and notification_type='document_uploaded' and title='Idempotency window test';
 
   select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
   if not found then raise exception 'The second synthetic email row could not be claimed'; end if;
