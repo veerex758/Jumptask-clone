@@ -35,7 +35,7 @@ async function findAuthUserByEmail(admin: any, email: string) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error("Could not check whether this email already has an account.");
     const users = data.users || [];
-    const match = users.find((item) => String(item.email || "").toLowerCase() === email);
+    const match = users.find((item: { email?: string | null }) => String(item.email || "").toLowerCase() === email);
     if (match) return match;
     if (users.length < 1000) return null;
   }
