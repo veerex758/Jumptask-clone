@@ -100,7 +100,7 @@ Deno.serve(async (request: Request) => {
 
   const serviceKey = adminKey();
   const authorization = request.headers.get("Authorization") || "";
-  const suppliedKey = request.headers.get("apikey") || authorization.replace(/^Bearer\\s+/i, "");
+  const suppliedKey = request.headers.get("apikey") || (authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : authorization.trim());
   if (!serviceKey || !constantTimeEqual(suppliedKey, serviceKey)) {
     return json({ error: "Service-role authorization is required" }, 401);
   }
