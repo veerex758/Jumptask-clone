@@ -17,7 +17,9 @@
     "test:origin": "python3 browser_origin_test.py",
     "test:onboarding": "python3 browser_signup_onboarding_test.py",
     "test:all": "npm run check && npm run test:unit && npm run build && npm run test:smoke && npm run test:origin && npm run test:onboarding",
-    "test": "npm run test:all"
+    "test": "npm run test:all",
+    "test:db": "bash tests/run-proofport-db-regressions.sh",
+    "test:full": "npm run test:all && npm run test:db"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0"
