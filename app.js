@@ -1174,6 +1174,8 @@ window.startProofPortApp = async (supabase, user) => {
     const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=unread+' unread';
     const preferenceToggle=$('#notification-inapp-enabled');
     if(preferenceToggle)preferenceToggle.checked=notificationPreference.in_app_enabled!==false;
+    const emailPreferenceToggle=$('#notification-email-enabled');
+    if(emailPreferenceToggle)emailPreferenceToggle.checked=notificationPreference.email_enabled===true;
     const kindLabels={
       document_uploaded:'Evidence upload',document_replaced:'Evidence replacement',
       document_metadata_updated:'Evidence details',business_profile_created:'Business profile',
@@ -1200,6 +1202,15 @@ window.startProofPortApp = async (supabase, user) => {
     $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
   }
+  $('#notification-email-enabled')?.addEventListener('change',async event=>{
+    const enabled=Boolean(event.target.checked);
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,email_enabled:enabled,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){event.target.checked=!enabled;toast('Email preference was not saved: '+error.message);return}
+    notificationPreference=data;
+    toast(enabled?'Email alerts enabled. Delivery will begin after the ProofPort sender is configured.':'Email alerts disabled for this workspace.');
+  });
   $('#notification-inapp-enabled')?.addEventListener('change',async event=>{
     const enabled=Boolean(event.target.checked);
     const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
