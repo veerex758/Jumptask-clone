@@ -4,6 +4,7 @@ import { evaluateChecklistCompletion, normalizeChecklistCompletionRules } from '
 import { findDuplicateDocument } from './src/document-hash.js';
 import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
+import { csvCell, importFingerprint, normaliseImportDate, parseCSV } from './src/csv-import.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -1025,41 +1026,11 @@ window.startProofPortApp = async (supabase, user) => {
     try{await restoreBackupFile(file)}catch(error){toast(error.message||'Backup restore failed')}
     finally{event.target.value=''}
   });
-  function csvCell(value){let text=String(value??'');if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"'}
   $('#csv-export').onclick=()=>{const rows=[['date','type','amount','currency','category','counterparty','description','reference','document_attached'],...state.records.map(r=>[r.date,r.type,r.amount,state.profile.currency,r.category,r.party,r.description,r.reference,!!r.documentId])];const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n');download('proofport-records-'+today()+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));toast('CSV exported')};
   async function clearWorkspace(confirmFirst=true){if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can clear all workspace data.');return}if(confirmFirst&&!confirm('Delete all ProofPort records, documents, document versions and profile data from this workspace? Create a full ZIP backup first if needed.'))return;state={profile:{name:'',registrationRef:'',offering:'',sector:'Retail & trade',country:'Nigeria',currency:'NGN',start:'',contact:'',location:''},records:[],documents:[],checklists:[]};save();toast('Workspace changes queued')};
   $('#reset-data').onclick=()=>clearWorkspace(true);
   // CSV import: supported columns include date, amount, type/direction, description/narration, category, counterparty/party, reference.
   const importBtn=document.createElement('input');importBtn.type='file';importBtn.accept='.csv,text/csv';importBtn.className='hide';document.body.append(importBtn);const importControl=document.createElement('button');importControl.className='btn small';importControl.textContent='↑ Import CSV';$('#csv-export').before(importControl);importControl.onclick=()=>importBtn.click();
-  function parseCSV(text){
-    const rows=[];let row=[],value='',quoted=false;
-    for(let i=0;i<text.length;i++){
-      const c=text[i],next=text[i+1];
-      if(c==='"'&&quoted&&next==='"'){value+='"';i++}
-      else if(c==='"'){quoted=!quoted}
-      else if(c===','&&!quoted){row.push(value);value=''}
-      else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&next==='\n')i++;row.push(value);if(row.some(x=>x.trim()))rows.push(row);row=[];value=''}
-      else value+=c;
-    }
-    if(quoted)throw new Error('CSV has an unmatched quotation mark');
-    row.push(value);if(row.some(x=>x.trim()))rows.push(row);
-    if(rows.length>20001)throw new Error('This prototype supports up to 20,000 CSV data rows per import');
-    return rows;
-  }
-  function normaliseImportDate(raw){
-    const value=String(raw||'').trim();
-    if(isValidDateISO(value))return value;
-    const match=value.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-    if(!match)return null;
-    const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);
-    const iso=`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    return isValidDateISO(iso)?iso:null; // Slash/dash dates are interpreted as DD/MM/YYYY.
-  }
-  function importFingerprint(record){
-    const normal=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
-    const base=[record.date,record.type,Number(record.amount).toFixed(2)];
-    return record.reference?base.concat(normal(record.reference)).join('|'):base.concat(normal(record.party),normal(record.description),normal(record.category)).join('|');
-  }
   importBtn.addEventListener('change',async e=>{
     const file=e.target.files[0];if(!file)return;
     try{
