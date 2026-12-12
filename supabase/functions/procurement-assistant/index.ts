@@ -168,7 +168,25 @@ Deno.serve(async (request: Request) => {
     .order("created_at", { ascending: false })
     .limit(18);
   if (historyError) return json({ error: "Conversation history could not be loaded", conversationId: conversation.id }, 500);
-  const history = (historyRows || []).reverse();
+  // Keep full history in the database/UI, but bound the provider context.
+  // Newest turns are prioritized so "continue" follows the latest draft or decision.
+  const history = [];
+  let historyCharacters = 0;
+  for (const row of (historyRows || [])) {
+    if (historyCharacters >= 32000) break;
+    let content = String(row.content || "");
+    if (content.length > 12000) {
+      content = row.role === "assistant"
+        ? content.slice(0, 6000) + "\\n\\n[Middle of this long reply omitted from model context; full reply remains in conversation history.]\\n\\n" + content.slice(-6000)
+        : content.slice(0, 12000);
+    }
+    const remaining = 32000 - historyCharacters;
+    if (content.length > remaining) content = content.slice(-remaining);
+    if (!content) continue;
+    history.push({ role: row.role, content });
+    historyCharacters += content.length;
+  }
+  history.reverse();
 
   const instructions = [
     "You are ProofPort's conversational procurement and supplier-readiness assistant.",
@@ -235,11 +253,17 @@ Deno.serve(async (request: Request) => {
     if (assistantMessageError) return json({ error: "The answer was generated but could not be saved to conversation history", conversationId: conversation.id }, 500);
 
     const now = new Date().toISOString();
-    await admin.from("proofport_ai_conversations")
+    const { error: conversationUpdateError } = await admin.from("proofport_ai_conversations")
       .update({ updated_at: now, last_message_at: now })
       .eq("id", conversation.id)
       .eq("workspace_id", workspaceId)
       .eq("created_by", user.id);
+    if (conversationUpdateError) {
+      return json({
+        error: "The reply was saved, but the conversation timestamp could not be updated.",
+        conversationId: conversation.id,
+      }, 500);
+    }
 
     return json({
       answer,
