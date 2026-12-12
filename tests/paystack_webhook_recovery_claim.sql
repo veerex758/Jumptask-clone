@@ -14,6 +14,7 @@ declare
   v_status text;
   v_attempt integer;
   v_replay_count integer;
+  v_lease_until timestamptz;
   v_empty_count integer;
 begin
   v_receipt := public.proofport_record_paystack_webhook_event(v_hash,'charge.success','pp-recovery-test');
@@ -58,10 +59,10 @@ begin
   end if;
 
   select status,attempt_count,processing_lease_until,manual_replay_count
-  into v_status,v_attempt,v_claim.processing_lease_until,v_replay_count
+  into v_status,v_attempt,v_lease_until,v_replay_count
   from public.proofport_webhook_events
   where payload_sha256=v_hash;
-  if v_status <> 'failed' or v_claim.processing_lease_until is not null then
+  if v_status <> 'failed' or v_lease_until is not null then
     raise exception 'Terminal transition did not clear the processing lease';
   end if;
 
