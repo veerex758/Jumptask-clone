@@ -118,3 +118,14 @@ The database regression for these controls passed using synthetic rows and rollb
 - [ ] Confirm Plans says no published price or live charge is enabled before plan activation.
 - [ ] Confirm signed-in Help & Support shortcuts open the profile/settings, evidence vault, buyer checklists and Vendor Passport pages.
 - [ ] Publish a real operator identity, reviewed Privacy Policy/Terms, and staffed support contact before commercial launch. The current app intentionally does not invent these details; a support mailbox and formal response process remain unconfigured.
+
+
+### Configurable expiry windows
+
+- [ ] In one workspace, configure one member for 14 days and expiry day and another for 30 days only.
+- [ ] Create synthetic documents whose expiry dates trigger each window and run the expiry worker.
+- [ ] Confirm each member receives only the alerts they selected and that an empty array disables that member's expiry alerts.
+- [ ] Confirm existing users retain [30, 7, 0] defaults and can change settings from Notifications.
+- [ ] Confirm repeated worker runs do not create duplicate reminders for the same member/document/window/expiry date.
+
+The rollback database regression for per-member windows passed; actual scheduled production notification delivery still requires the worker configuration described above.
