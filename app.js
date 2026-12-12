@@ -28,7 +28,7 @@ window.startProofPortApp = async (supabase, user) => {
   let recentPaymentAttempts=[];
   let documentVersions=[];
   let notifications=[];
-  let notificationPreference={in_app_enabled:true,email_enabled:false};
+  let notificationPreference={in_app_enabled:true,email_enabled:false,expiry_alert_days:[30,7,0]};
   let renewalCalendarCursor=new Date();
   let passports=[];
   let teamMembers=[];
@@ -115,7 +115,7 @@ window.startProofPortApp = async (supabase, user) => {
     };
     documentVersions=versionRows;
     notifications=notificationRows;
-    notificationPreference=notificationPreferenceRows[0]||{in_app_enabled:true,email_enabled:false};
+    notificationPreference=notificationPreferenceRows[0]||{in_app_enabled:true,email_enabled:false,expiry_alert_days:[30,7,0]};
     passports=passportRows;
     persistedIds.documents=new Set(docRows.map(x=>x.id));
     persistedIds.records=new Set(recordRows.map(x=>x.id));
@@ -1176,6 +1176,8 @@ window.startProofPortApp = async (supabase, user) => {
     if(preferenceToggle)preferenceToggle.checked=notificationPreference.in_app_enabled!==false;
     const emailPreferenceToggle=$('#notification-email-enabled');
     if(emailPreferenceToggle)emailPreferenceToggle.checked=notificationPreference.email_enabled===true;
+    const selectedExpiryDays=Array.isArray(notificationPreference.expiry_alert_days)?notificationPreference.expiry_alert_days:[30,7,0];
+    $('[data-expiry-alert-day]').forEach(input=>{input.checked=selectedExpiryDays.includes(Number(input.value));});
     const kindLabels={
       document_uploaded:'Evidence upload',document_replaced:'Evidence replacement',
       document_metadata_updated:'Evidence details',business_profile_created:'Business profile',
@@ -1192,7 +1194,8 @@ window.startProofPortApp = async (supabase, user) => {
       return 'overview';
     }
     host.innerHTML=visible.length?visible.map(item=>{
-      const detail=item.expiry_date?'Expires '+fmtDate(item.expiry_date):(kindLabels[item.notification_type]||'Workspace activity');
+      const customReminder=item.notification_type.match(/^expires_in_(\\d+)_days$/);
+      const detail=item.expiry_date?'Expires '+fmtDate(item.expiry_date):(kindLabels[item.notification_type]||(customReminder?'Renewal reminder · '+customReminder[1]+' days':'Workspace activity'));
       const destination=item.entity_type?destinationFor(item):'vault';
       const destinationLabel=destination==='vault'?'Open evidence vault':destination==='checklists'?'Open buyer checklists':destination==='billing'?'Open billing':'Open dashboard';
       const readButton=item.read_at?'':'<button class="btn small" data-read-notification="'+escapeHtml(item.id)+'">Mark read</button>';
@@ -1202,6 +1205,17 @@ window.startProofPortApp = async (supabase, user) => {
     $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
   }
+  $('#notification-expiry-days')?.addEventListener('change',async()=>{
+    const container=$('#notification-expiry-days');
+    const selected=[...container.querySelectorAll('[data-expiry-alert-day]:checked')].map(input=>Number(input.value)).sort((a,b)=>b-a);
+    if(selected.length>8){toast('Choose up to eight expiry reminder windows.');renderNotifications();return}
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,expiry_alert_days:selected,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){toast('Expiry reminder settings were not saved: '+error.message);renderNotifications();return}
+    notificationPreference=data;
+    toast(selected.length?'Expiry reminder windows saved.':'Expiry reminders disabled for this workspace member.');
+  });
   $('#notification-email-enabled')?.addEventListener('change',async event=>{
     const enabled=Boolean(event.target.checked);
     const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
