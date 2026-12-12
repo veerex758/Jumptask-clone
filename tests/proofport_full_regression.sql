@@ -1,9 +1,10 @@
 -- PROOFPORT DATABASE ACCEPTANCE SUITE
--- Target ONLY ProofPort Supabase project cszkhqmdfvhvyxfqpcyv.
--- Run as a database operator with permission to switch to service_role for test assertions.
--- Data-mutating scripts have their own BEGIN/ROLLBACK transaction and synthetic fixtures.
--- Other scripts are read-only schema, privilege, index, RLS and policy assertions.
--- Do not remove or change ROLLBACK statements. No Commerce/Aivanta data is intentionally referenced.
+-- Target ONLY an isolated local Supabase/PostgreSQL database initialized from this repository's migrations.
+-- Never run this synthetic-write suite against any hosted database, including staging or production.
+-- Run as a local database operator with permission to switch to service_role for test assertions.
+-- Data-mutating sections use synthetic fixtures and their own BEGIN/ROLLBACK transactions.
+-- Other sections are read-only schema, privilege, index, RLS and Storage policy assertions.
+-- Do not remove or change ROLLBACK statements. No Commerce/Aivanta data is referenced.
 -- A successful run means all included SQL assertions completed without exception.
 
 
