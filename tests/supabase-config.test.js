@@ -37,7 +37,7 @@ test("user-authenticated ProofPort Edge Functions keep the default JWT gate", ()
 });
 
 test("Paystack verifies its provider HMAC before recording the webhook receipt", () => {
-  const signatureVerifier = paystackWebhook.indexOf("verifyPaystackWebhookSignature");
+  const signatureVerifier = paystackWebhook.indexOf("const validSignature = await verifyPaystackWebhookSignature(");
   const signatureRejection = paystackWebhook.indexOf("if (!validSignature)");
   const receiptWrite = paystackWebhook.indexOf("proofport_record_paystack_webhook_event");
 
