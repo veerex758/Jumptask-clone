@@ -192,3 +192,12 @@ Workspace members can select their own document expiry reminders: 90, 60, 30, 14
 ### CSV import/export regression coverage
 
 The CSV import parser, DD/MM/YYYY/ISO date normaliser, duplicate fingerprint builder and spreadsheet-safe CSV cell exporter are isolated in `src/csv-import.js`. Node tests cover quoted commas/newlines/doubled quotes, malformed quoting, blank rows, the 20,000-row cap, impossible dates, duplicate matching and formula-prefix neutralisation. The app uses these same tested helpers for CSV import and export.
+
+
+### One-command complete app + database acceptance
+
+- `npm run test:all`: syntax, unit tests, production build, Playwright shell/HTTP-origin and mocked onboarding journey.
+- `npm run test:db`: runs all 20 ProofPort database regressions from `tests/proofport_full_regression.sql` against the designated database using `PROOFPORT_DATABASE_URL` and `psql`.
+- `npm run test:full`: runs both suites consecutively. Set `PROOFPORT_DATABASE_URL` to the direct database connection URL for the designated ProofPort project; it is read from the environment and never printed or committed. Use a restricted operator connection, never a frontend/publishable key.
+
+The consolidated SQL file was run once against `cszkhqmdfvhvyxfqpcyv` through the connected Supabase database tool; all 20 sections completed without SQL exceptions. Mutating test sections use synthetic data within their own `BEGIN/ROLLBACK`; no customer records are changed. The DB suite is intentionally separate from GitHub CI because production database credentials are not stored in CI.
