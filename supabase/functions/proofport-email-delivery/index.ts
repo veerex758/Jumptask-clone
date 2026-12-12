@@ -21,11 +21,11 @@ function constantTimeEqual(left: string, right: string): boolean {
   return mismatch === 0;
 }
 
+function textBody(title: string, message: string): string {
   const safeTitle = sanitizeEmailSubject(title, "Your ProofPort workspace has an update.");
-  const safeTitle = title.replace(/[\r\n\t]+/g, " ").trim().slice(0, 160);
   const safeMessage = message.replace(/[\r\n]+/g, "\n").trim().slice(0, 3000);
   return [
-    safeTitle || "Your ProofPort workspace has an update.",
+    safeTitle,
     "",
     safeMessage || "Open ProofPort to review this workspace notification.",
     "",
@@ -76,8 +76,8 @@ Deno.serve(async (request: Request) => {
 
   const summary = { claimed: Array.isArray(claimed) ? claimed.length : 0, sent: 0, retried: 0, deadLettered: 0, suppressed: 0 };
   for (const item of Array.isArray(claimed) ? claimed : []) {
+    const deliveryId = String(item.delivery_id || "");
     const subject = sanitizeEmailSubject(item.title || "Workspace update");
-    const subject = String(item.title || "Workspace update").replace(/[\\r\\n]+/g, " ").slice(0, 160);
     if (!deliveryId) {
       summary.retried += 1;
       continue;
@@ -93,6 +93,7 @@ Deno.serve(async (request: Request) => {
       continue;
     }
 
+    const recipient = String(permit.recipient_email || "").trim();
     if (!isValidEmailAddress(recipient)) {
       const { data: retry, error: retryError } = await admin.rpc("proofport_mark_notification_email_retry", {
         p_delivery_id: deliveryId,
@@ -109,14 +110,14 @@ Deno.serve(async (request: Request) => {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${resendApiKey}`,
+          Authorization: "Bearer " + resendApiKey,
           "Content-Type": "application/json",
-          "Idempotency-Key": `proofport-notification-${deliveryId}`,
+          "Idempotency-Key": "proofport-notification-" + deliveryId,
         },
         body: JSON.stringify({
           from,
           to: [recipient],
-          subject: `[ProofPort] ${subject}`.slice(0, 180),
+          subject: "[ProofPort] " + subject.slice(0, 160),
           text: textBody(subject, String(item.message || "")),
         }),
         signal: AbortSignal.timeout(15000),
