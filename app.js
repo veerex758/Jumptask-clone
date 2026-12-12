@@ -1168,7 +1168,7 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function renderNotifications(){
     const host=$('#notification-list');if(!host)return;
-    const visible=notifications.filter(item=>!item.dismissed_at);
+    const visible=notifications.filter(item=>!item.dismissed_at&&item.in_app_enabled!==false);
     const unread=visible.filter(item=>!item.read_at).length;
     const count=$('#notification-count');if(count)count.textContent=unread?String(unread):'';
     const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=unread+' unread';
