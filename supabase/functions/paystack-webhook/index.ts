@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyPaystackWebhookSignature } from "./paystack-signature.ts";
-import { isTerminalWebhookStatus, retryDelaySeconds } from "./retry.js";
+import { isTerminalWebhookStatus, normalizeVerifiedTransaction, retryDelaySeconds } from "./retry.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -100,6 +100,9 @@ Deno.serve(async (request: Request) => {
   if (isTerminalWebhookStatus(String(receipt.status))) {
     return json({ received: true, duplicate: receipt.status === "processed", status: receipt.status });
   }
+  if (receipt.status === "processing") {
+    return json({ received: true, duplicate: true, status: "processing" }, 202);
+  }
   if (eventName !== "charge.success") {
     return json({ received: true, ignored: true, status: "ignored" });
   }
@@ -110,6 +113,17 @@ Deno.serve(async (request: Request) => {
     } catch {
       return json({ error: "The malformed signed event was recorded but could not be closed." }, 503);
     }
+  }
+
+  const { data: claimed, error: claimError } = await admin.rpc("proofport_claim_paystack_webhook_events", {
+    p_payload_sha256: payloadHash,
+    p_limit: 1,
+    p_lease_seconds: 180,
+    p_count_attempt: false,
+  });
+  if (claimError) return json({ error: "The signed payment receipt could not be claimed safely." }, 503);
+  if (!Array.isArray(claimed) || claimed.length !== 1) {
+    return json({ received: true, duplicate: true, status: "processing" }, 202);
   }
 
   try {
@@ -130,23 +144,21 @@ Deno.serve(async (request: Request) => {
       return await retryOrDeadLetter(admin, payloadHash, Number(receipt.attempt_count || 1),
         "Paystack has not yet confirmed a successful transaction");
     }
-    if (String(transaction.reference || "") !== reference
-        || !Number.isSafeInteger(Number(transaction.id)) || Number(transaction.id) <= 0
-        || !Number.isSafeInteger(Number(transaction.amount)) || Number(transaction.amount) <= 0
-        || typeof transaction.currency !== "string" || typeof transaction.customer?.email !== "string") {
-      await markTerminal(admin, payloadHash, "failed", "Verified transaction is missing required payment fields");
+    const verifiedPayment = normalizeVerifiedTransaction(reference, transaction);
+    if (!verifiedPayment) {
+      await markTerminal(admin, payloadHash, "failed", "Verified transaction is missing required or matching payment fields");
       return json({ received: true, status: "failed" });
     }
 
     const { data, error } = await admin.rpc("proofport_finalize_paystack_payment", {
       p_reference: reference,
-      p_transaction_id: String(transaction.id),
+      p_transaction_id: verifiedPayment.transactionId,
       p_payload_sha256: payloadHash,
       p_event_name: eventName,
-      p_amount_minor: Number(transaction.amount),
-      p_currency: String(transaction.currency || "").toUpperCase(),
-      p_customer_email: String(transaction.customer?.email || ""),
-      p_customer_code: transaction.customer?.customer_code ? String(transaction.customer.customer_code) : null,
+      p_amount_minor: verifiedPayment.amountMinor,
+      p_currency: verifiedPayment.currency,
+      p_customer_email: verifiedPayment.customerEmail,
+      p_customer_code: verifiedPayment.customerCode,
     });
     if (error) {
       return await retryOrDeadLetter(admin, payloadHash, Number(receipt.attempt_count || 1),
