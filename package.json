@@ -11,7 +11,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "check": "node --check app.js && node --check src/main.js && node --check src/domain.js && node --check src/checklist-rules.js && node --check src/document-hash.js && node --check src/paystack-signature.js && node --check src/groq-response.js && node --check src/zip-store.js && node --check sw.js && node --check supabase/functions/paystack-webhook/retry.js",
+    "check": "node --check app.js && node --check src/main.js && node --check src/domain.js && node --check src/checklist-rules.js && node --check src/document-hash.js && node --check src/paystack-signature.js && node --check src/groq-response.js && node --check src/zip-store.js && node --check sw.js && node --check supabase/functions/paystack-webhook/retry.js && node --check supabase/functions/proofport-email-delivery/retry.js",
     "test:unit": "node --test tests/*.test.js",
     "test:smoke": "python3 browser_smoke_test.py",
     "test:origin": "python3 browser_origin_test.py",
