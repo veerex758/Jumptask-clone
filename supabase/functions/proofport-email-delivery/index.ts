@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { notificationEmailRetryDelaySeconds } from "./retry.js";
+import { isValidEmailAddress, sanitizeEmailSubject } from "../../../src/email-utils.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -20,7 +21,7 @@ function constantTimeEqual(left: string, right: string): boolean {
   return mismatch === 0;
 }
 
-function textBody(title: string, message: string): string {
+  const safeTitle = sanitizeEmailSubject(title, "Your ProofPort workspace has an update.");
   const safeTitle = title.replace(/[\r\n\t]+/g, " ").trim().slice(0, 160);
   const safeMessage = message.replace(/[\r\n]+/g, "\n").trim().slice(0, 3000);
   return [
@@ -75,7 +76,7 @@ Deno.serve(async (request: Request) => {
 
   const summary = { claimed: Array.isArray(claimed) ? claimed.length : 0, sent: 0, retried: 0, deadLettered: 0, suppressed: 0 };
   for (const item of Array.isArray(claimed) ? claimed : []) {
-    const deliveryId = String(item.delivery_id || "");
+    const subject = sanitizeEmailSubject(item.title || "Workspace update");
     const subject = String(item.title || "Workspace update").replace(/[\\r\\n]+/g, " ").slice(0, 160);
     if (!deliveryId) {
       summary.retried += 1;
@@ -92,14 +93,15 @@ Deno.serve(async (request: Request) => {
       continue;
     }
 
-    const recipient = String(permit.recipient_email || "").trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) {
-      await admin.rpc("proofport_mark_notification_email_retry", {
+    if (!isValidEmailAddress(recipient)) {
+      const { data: retry, error: retryError } = await admin.rpc("proofport_mark_notification_email_retry", {
         p_delivery_id: deliveryId,
         p_error: "The current ProofPort account email address is invalid",
         p_retry_after_seconds: notificationEmailRetryDelaySeconds(Number(item.attempt_count || 1)),
       });
-      summary.retried += 1;
+      if (retryError) summary.retried += 1;
+      else if (retry?.status === "failed") summary.deadLettered += 1;
+      else summary.retried += 1;
       continue;
     }
 
