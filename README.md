@@ -182,3 +182,8 @@ All 19 ProofPort SQL regression scripts were re-run after this hardening. The em
 ### Public FAQ, pricing status and Help Centre
 
 The public landing page includes a factual FAQ about matching, Vendor Passport limits, consultant access, accepted file types, notification availability, AI scope and payment status. It explicitly says no paid plans/prices or live charges are enabled. Signed-in users have a Help & Support page with shortcuts to the profile, vault, buyer checklists and Passport. These screens are included in the expanded desktop/mobile browser smoke tests; they are in the Git feature branch but not yet in the older Ready Vercel Preview.
+
+
+### Configurable expiry reminder windows
+
+Workspace members can select their own document expiry reminders: 90, 60, 30, 14, 7, 3 or 1 day(s) before expiry, and/or on the expiry date. Up to eight distinct windows (0–365 days) are allowed; an empty selection disables reminders for that member. Existing users retain the previous 30-day, 7-day and expiry-day defaults. The scheduled database worker builds the union of the workspace members' windows but filters each notification to the recipient's own saved preferences.
