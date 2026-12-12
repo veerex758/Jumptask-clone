@@ -1631,3 +1631,106 @@ select jsonb_build_object(
 ) as proofport_expiry_alert_preferences_results;
 
 rollback;
+
+-- ============================================================================
+-- 21. proofport_ai_conversations.sql
+-- ============================================================================
+-- Conversation persistence and tenant/privacy regression.
+-- Two synthetic supplier accounts are created; all data is rolled back.
+begin;
+
+insert into auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+values
+ ('11111111-1111-4111-8111-111111111111','authenticated','authenticated','proofport-chat-a@example.invalid',now(),
+  '{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"Conversation Owner A"}'::jsonb,now(),now()),
+ ('22222222-2222-4222-8222-222222222222','authenticated','authenticated','proofport-chat-b@example.invalid',now(),
+  '{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"Conversation Owner B"}'::jsonb,now(),now());
+
+select set_config('proofport.chat.workspace_a',
+  (select workspace_id::text from public.workspace_members where user_id='11111111-1111-4111-8111-111111111111' and role='owner' limit 1),true);
+select set_config('proofport.chat.workspace_b',
+  (select workspace_id::text from public.workspace_members where user_id='22222222-2222-4222-8222-222222222222' and role='owner' limit 1),true);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
+select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}',true);
+
+with inserted as (
+  insert into public.proofport_ai_conversations(workspace_id,created_by,title)
+  values(current_setting('proofport.chat.workspace_a')::uuid,'11111111-1111-4111-8111-111111111111','Laptop procurement draft')
+  returning id
+)
+select set_config('proofport.chat.conversation_id',(select id::text from inserted),true);
+
+insert into public.proofport_ai_messages(conversation_id,workspace_id,user_id,role,content)
+values(
+  current_setting('proofport.chat.conversation_id')::uuid,
+  current_setting('proofport.chat.workspace_a')::uuid,
+  '11111111-1111-4111-8111-111111111111',
+  'user',
+  'Prepare a supplier-authored draft for 10 office laptops.'
+);
+
+do $test$
+begin
+  begin
+    insert into public.proofport_ai_messages(conversation_id,workspace_id,user_id,role,content)
+    values(
+      current_setting('proofport.chat.conversation_id')::uuid,
+      current_setting('proofport.chat.workspace_a')::uuid,
+      '11111111-1111-4111-8111-111111111111',
+      'assistant',
+      'A browser user must not be able to forge an assistant reply.'
+    );
+    raise exception 'Authenticated browser user was able to insert a forged assistant reply';
+  exception
+    when insufficient_privilege then null;
+  end;
+end;
+$test$;
+
+select set_config('proofport.chat.owner_conversation_count',
+  (select count(*)::text from public.proofport_ai_conversations
+   where id=current_setting('proofport.chat.conversation_id')::uuid),true);
+select set_config('proofport.chat.owner_message_count',
+  (select count(*)::text from public.proofport_ai_messages
+   where conversation_id=current_setting('proofport.chat.conversation_id')::uuid),true);
+
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
+select set_config('request.jwt.claims','{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}',true);
+
+select set_config('proofport.chat.cross_conversation_count',
+  (select count(*)::text from public.proofport_ai_conversations
+   where id=current_setting('proofport.chat.conversation_id')::uuid),true);
+select set_config('proofport.chat.cross_message_count',
+  (select count(*)::text from public.proofport_ai_messages
+   where conversation_id=current_setting('proofport.chat.conversation_id')::uuid),true);
+
+reset role;
+
+do $test$
+begin
+  if current_setting('proofport.chat.owner_conversation_count')::integer <> 1 then
+    raise exception 'Conversation owner could not read their saved conversation';
+  end if;
+  if current_setting('proofport.chat.owner_message_count')::integer <> 1 then
+    raise exception 'Conversation owner could not read their saved user message';
+  end if;
+  if current_setting('proofport.chat.cross_conversation_count')::integer <> 0 then
+    raise exception 'A different workspace user could read a private conversation';
+  end if;
+  if current_setting('proofport.chat.cross_message_count')::integer <> 0 then
+    raise exception 'A different workspace user could read private conversation messages';
+  end if;
+end;
+$test$;
+
+select jsonb_build_object(
+  'owner_can_read_conversation',current_setting('proofport.chat.owner_conversation_count')::integer=1,
+  'owner_can_read_message',current_setting('proofport.chat.owner_message_count')::integer=1,
+  'cross_user_conversation_reads',current_setting('proofport.chat.cross_conversation_count')::integer,
+  'cross_user_message_reads',current_setting('proofport.chat.cross_message_count')::integer,
+  'browser_assistant_message_forgery_blocked',true
+) as proofport_ai_conversation_results;
+
+rollback;
