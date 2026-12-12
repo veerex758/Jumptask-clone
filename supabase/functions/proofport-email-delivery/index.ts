@@ -73,17 +73,11 @@ Deno.serve(async (request: Request) => {
   });
   if (claimError) return json({ error: "Due ProofPort email notifications could not be claimed safely" }, 503);
 
-  const summary = { claimed: Array.isArray(claimed) ? claimed.length : 0, sent: 0, retried: 0, deadLettered: 0 };
+  const summary = { claimed: Array.isArray(claimed) ? claimed.length : 0, sent: 0, retried: 0, deadLettered: 0, suppressed: 0 };
   for (const item of Array.isArray(claimed) ? claimed : []) {
     const deliveryId = String(item.delivery_id || "");
-    const recipient = String(item.recipient_email || "").trim();
-    const subject = String(item.title || "Workspace update").replace(/[\r\n]+/g, " ").slice(0, 160);
-    if (!deliveryId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-      await admin.rpc("proofport_mark_notification_email_retry", {
-        p_delivery_id: deliveryId,
-        p_error: "The stored ProofPort recipient email address is invalid",
-        p_retry_after_seconds: notificationEmailRetryDelaySeconds(Number(item.attempt_count || 1)),
-      });
+    const subject = String(item.title || "Workspace update").replace(/[\\r\\n]+/g, " ").slice(0, 160);
+    if (!deliveryId) {
       summary.retried += 1;
       continue;
     }
@@ -93,7 +87,19 @@ Deno.serve(async (request: Request) => {
     });
     if (permitError || !permit?.allowed) {
       if (permit?.status === "failed") summary.deadLettered += 1;
+      else if (permit?.status === "suppressed") summary.suppressed += 1;
       else summary.retried += 1;
+      continue;
+    }
+
+    const recipient = String(permit.recipient_email || "").trim();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) {
+      await admin.rpc("proofport_mark_notification_email_retry", {
+        p_delivery_id: deliveryId,
+        p_error: "The current ProofPort account email address is invalid",
+        p_retry_after_seconds: notificationEmailRetryDelaySeconds(Number(item.attempt_count || 1)),
+      });
+      summary.retried += 1;
       continue;
     }
 
