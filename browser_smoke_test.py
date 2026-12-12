@@ -36,6 +36,7 @@ with sync_playwright() as playwright:
             assert page.locator("#public-plans").is_visible(), "Public plan status should be transparent"
             assert page.locator("#public-plans").get_by_text("No live charges enabled").is_visible()
             assert page.locator("#page-help").count() == 1, "Signed-in help centre page should exist"
+            assert page.locator("#notification-expiry-days input[data-expiry-alert-day]").count() == 8, "All supported expiry reminder windows should exist"
             assert page.locator(".nav button[data-page='help']").count() == 1
             for selector in ["#auth-form", "#auth-email", "#auth-password", "#profile-form", "#document-form", "#checklist-form", "#passport-preview", "#vault-grid", "#checklist-grid", "#assistant-form", "#page-billing", "#page-help", "#workspace-select", "#workspace-create", "#onboarding-steps"]:
                 assert page.locator(selector).count() == 1, f"Missing workflow UI: {selector}"
