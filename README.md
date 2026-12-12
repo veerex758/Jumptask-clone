@@ -177,3 +177,8 @@ The applied ProofPort-only migrations now include:
 - `20261212105000_proofport_jwt_role_claim_checks` replaces deprecated role helper checks in ProofPort service-only privileged functions with the signed JWT role claim. A live catalog query now finds no ProofPort `SECURITY DEFINER` function still using `auth.role()`.
 
 All 19 ProofPort SQL regression scripts were re-run after this hardening. The email queue test confirms opt-out after worker claim suppresses send and expired uncertain sends cannot be replayed after the provider idempotency window. The new workers remain source-only until external secrets are configured and the functions are deployed/scheduled.
+
+
+### Public FAQ, pricing status and Help Centre
+
+The public landing page includes a factual FAQ about matching, Vendor Passport limits, consultant access, accepted file types, notification availability, AI scope and payment status. It explicitly says no paid plans/prices or live charges are enabled. Signed-in users have a Help & Support page with shortcuts to the profile, vault, buyer checklists and Passport. These screens are included in the expanded desktop/mobile browser smoke tests; they are in the Git feature branch but not yet in the older Ready Vercel Preview.
