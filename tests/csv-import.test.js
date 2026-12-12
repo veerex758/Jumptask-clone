@@ -64,7 +64,8 @@ test("CSV export quotes cells and neutralises spreadsheet formula prefixes", () 
 });
 
 test("parses UTF-8 BOM-prefixed CSV headers from spreadsheet exports", () => {
-  assert.deepEqual(parseCSV('\\uFEFFdate,amount,description\\r\\n2026-12-01,250,"Office supplies"'), [
+  const input = String.fromCharCode(0xFEFF) + 'date,amount,description\r\n2026-12-01,250,"Office supplies"';
+  assert.deepEqual(parseCSV(input), [
     ["date", "amount", "description"],
     ["2026-12-01", "250", "Office supplies"],
   ]);
