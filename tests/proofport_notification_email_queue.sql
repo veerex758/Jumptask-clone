@@ -67,6 +67,10 @@ begin
      or v_job.attempt_count <> 1 then
     raise exception 'First service-role email claim was not correctly populated';
   end if;
+  v_result := public.proofport_begin_notification_email_attempt(v_job.delivery_id);
+  if v_result->>'allowed' <> 'true' then
+    raise exception 'First provider attempt was not permitted';
+  end if;
 
   select count(*) into v_count from public.proofport_claim_notification_email_deliveries(10,180);
   if v_count <> 0 then raise exception 'A second worker claimed an email with an active lease'; end if;
@@ -77,6 +81,8 @@ begin
 
   select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
   if not found or v_job.attempt_count <> 2 then raise exception 'Expired email lease was not reclaimed'; end if;
+  v_result := public.proofport_begin_notification_email_attempt(v_job.delivery_id);
+  if v_result->>'allowed' <> 'true' then raise exception 'Retry inside provider idempotency window was rejected'; end if;
 
   v_result := public.proofport_mark_notification_email_retry(v_job.delivery_id,'Synthetic transient Resend failure',30);
   if v_result->>'status' <> 'queued' then raise exception 'Transient email failure was not queued for retry'; end if;
@@ -86,6 +92,8 @@ begin
 
   select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
   if not found or v_job.attempt_count <> 3 then raise exception 'Queued email retry could not be claimed'; end if;
+  v_result := public.proofport_begin_notification_email_attempt(v_job.delivery_id);
+  if v_result->>'allowed' <> 'true' then raise exception 'Second retry inside provider idempotency window was rejected'; end if;
 
   update public.proofport_notification_deliveries
   set attempt_count=max_attempts
@@ -107,6 +115,39 @@ begin
 
   select status into v_status from public.proofport_notification_deliveries where id=v_job.delivery_id;
   if v_status <> 'sent' then raise exception 'Email delivery final state was not persisted'; end if;
+
+  insert into public.proofport_notifications(
+    workspace_id,user_id,notification_type,title,message,in_app_enabled
+  ) values (
+    current_setting('proofport.email.workspace')::uuid,
+    '97979797-9797-4979-8979-979797979797',
+    'synthetic_window_test','Idempotency window test','No message is sent by this regression.',false
+  );
+  insert into public.proofport_notification_deliveries(
+    notification_id,workspace_id,user_id
+  )
+  select id,workspace_id,user_id
+  from public.proofport_notifications
+  where user_id='97979797-9797-4979-8979-979797979797'
+    and notification_type='synthetic_window_test';
+
+  select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
+  if not found then raise exception 'The second synthetic email row could not be claimed'; end if;
+  update public.proofport_notification_deliveries
+  set last_provider_attempt_at=now()-interval '24 hours'
+  where id=v_job.delivery_id;
+
+  v_result := public.proofport_begin_notification_email_attempt(v_job.delivery_id);
+  if v_result->>'allowed' <> 'false' or v_result->>'reason' <> 'provider_idempotency_window_expired' then
+    raise exception 'A provider attempt older than the safety window was not blocked';
+  end if;
+
+  begin
+    perform public.proofport_replay_failed_notification_email(v_job.delivery_id);
+    raise exception 'A stale provider attempt was incorrectly allowed to replay after the idempotency window';
+  exception when others then
+    if sqlerrm not like 'Email replay is unavailable:%' then raise; end if;
+  end;
 
   perform set_config('proofport.email.results',
     jsonb_build_object(
