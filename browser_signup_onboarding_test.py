@@ -429,10 +429,10 @@ try:
         assert page.locator("#page-notifications").is_visible()
         expiry_days=page.locator("#notification-expiry-days [data-expiry-alert-day]")
         assert expiry_days.count()==8
-        assert page.locator("#notification-expiry-days [data-expiry-alert-day='30']").is_checked()
-        assert page.locator("#notification-expiry-days [data-expiry-alert-day='7']").is_checked()
-        assert page.locator("#notification-expiry-days [data-expiry-alert-day='0']").is_checked()
-        assert not page.locator("#notification-expiry-days [data-expiry-alert-day='14']").is_checked()
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day][value='30']").is_checked()
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day][value='7']").is_checked()
+        assert page.locator("#notification-expiry-days [data-expiry-alert-day][value='0']").is_checked()
+        assert not page.locator("#notification-expiry-days [data-expiry-alert-day][value='14']").is_checked()
 
         # Verify the authenticated workspace Help Centre and its navigation shortcuts.
         page.locator(".nav button[data-page='help']").click()
