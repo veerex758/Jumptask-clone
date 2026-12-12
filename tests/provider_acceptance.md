@@ -94,3 +94,10 @@ The browser onboarding suite uses mocked Supabase APIs; it is not a substitute f
 - [ ] Verify Resend delivered/bounced/complained webhooks before claiming final delivered status. The current worker records provider acceptance, not mailbox delivery.
 
 No actual Resend email has been sent from the current build. The queue schema and rollback tests are implemented and applied; the Edge Function and scheduler remain external-configuration/release tasks.
+
+
+### Resend idempotency expiry safeguard
+
+- [ ] Confirm the worker sends a stable per-delivery `Idempotency-Key` to Resend and persists the last provider-attempt timestamp before each send.
+- [ ] Confirm ambiguous sends can be retried only within a 23-hour safety window, shorter than Resend's documented 24-hour idempotency-key retention.
+- [ ] Confirm stale uncertain sends are moved to terminal operator review instead of being automatically resent or manually replayed after the idempotency window.
