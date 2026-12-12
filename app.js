@@ -1177,7 +1177,7 @@ window.startProofPortApp = async (supabase, user) => {
     const emailPreferenceToggle=$('#notification-email-enabled');
     if(emailPreferenceToggle)emailPreferenceToggle.checked=notificationPreference.email_enabled===true;
     const selectedExpiryDays=Array.isArray(notificationPreference.expiry_alert_days)?notificationPreference.expiry_alert_days:[30,7,0];
-    $('[data-expiry-alert-day]').forEach(input=>{input.checked=selectedExpiryDays.includes(Number(input.value));});
+    $$('[data-expiry-alert-day]').forEach(input=>{input.checked=selectedExpiryDays.includes(Number(input.value));});
     const kindLabels={
       document_uploaded:'Evidence upload',document_replaced:'Evidence replacement',
       document_metadata_updated:'Evidence details',business_profile_created:'Business profile',
