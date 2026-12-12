@@ -31,13 +31,19 @@ with sync_playwright() as playwright:
             assert page.locator("#public-features").is_visible()
             assert page.locator("#public-how").is_visible()
             assert page.locator("#public-trust").is_visible()
-            for selector in ["#auth-form", "#auth-email", "#auth-password", "#profile-form", "#document-form", "#checklist-form", "#passport-preview", "#vault-grid", "#checklist-grid", "#assistant-form", "#page-billing", "#workspace-select", "#workspace-create", "#onboarding-steps"]:
+            assert page.locator("#public-faq").is_visible(), "Public FAQs should be available"
+            assert page.locator("#public-faq details").count() >= 8
+            assert page.locator("#public-plans").is_visible(), "Public plan status should be transparent"
+            assert page.locator("#public-plans").get_by_text("No live charges enabled").is_visible()
+            assert page.locator("#page-help").count() == 1, "Signed-in help centre page should exist"
+            assert page.locator(".nav button[data-page='help']").count() == 1
+            for selector in ["#auth-form", "#auth-email", "#auth-password", "#profile-form", "#document-form", "#checklist-form", "#passport-preview", "#vault-grid", "#checklist-grid", "#assistant-form", "#page-billing", "#page-help", "#workspace-select", "#workspace-create", "#onboarding-steps"]:
                 assert page.locator(selector).count() == 1, f"Missing workflow UI: {selector}"
             dimensions = page.evaluate("({viewport: innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth})")
             assert dimensions["document"] <= dimensions["viewport"], dimensions
             assert dimensions["body"] <= dimensions["viewport"], dimensions
             assert not errors, errors
-            print(f"PASS shell {width}x{height}: public landing, signup entrypoint, supplier workflows, no horizontal overflow")
+            print(f"PASS shell {width}x{height}: public landing, FAQs, pricing status, help centre, signup entrypoint, supplier workflows, no horizontal overflow")
             page.close()
     finally:
         browser.close()
