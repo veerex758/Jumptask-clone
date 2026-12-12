@@ -110,3 +110,11 @@ No actual Resend email has been sent from the current build. The queue schema an
 - [ ] Confirm the sender attempt timestamp is written before the provider call. Any ambiguous request older than 23 hours must move to operator review and cannot be automatically resent or manually replayed.
 
 The database regression for these controls passed using synthetic rows and rollback. External email delivery remains unconfigured.
+
+
+## Public Help Centre acceptance
+
+- [ ] Check the public FAQ accurately describes document matching, Passport status, consultant access, file restrictions, notifications, AI scope and payment status.
+- [ ] Confirm Plans says no published price or live charge is enabled before plan activation.
+- [ ] Confirm signed-in Help & Support shortcuts open the profile/settings, evidence vault, buyer checklists and Vendor Passport pages.
+- [ ] Publish a real operator identity, reviewed Privacy Policy/Terms, and staffed support contact before commercial launch. The current app intentionally does not invent these details; a support mailbox and formal response process remain unconfigured.
