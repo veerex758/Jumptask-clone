@@ -292,7 +292,7 @@ window.startProofPortApp = async (supabase, user) => {
       const linked=state.records.find(r=>r.documentId===d.id);
       const canDelete=['owner','admin'].includes(activeRole);
       const canEdit=['owner','admin','member'].includes(activeRole);
-      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
+      return `<div class="doc-card" data-doc-id="${escapeHtml(d.id)}"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
     }).join('');
     $('#vault-empty').classList.toggle('hide',docs.length>0);
     $$('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
@@ -852,7 +852,24 @@ window.startProofPortApp = async (supabase, user) => {
   $('#renewal-next')?.addEventListener('click',()=>{renewalCalendarCursor=new Date(renewalCalendarCursor.getFullYear(),renewalCalendarCursor.getMonth()+1,1);renderRenewalCalendar()});
   $('#renewal-current')?.addEventListener('click',()=>{renewalCalendarCursor=new Date();renderRenewalCalendar()});
   $('#renewal-export')?.addEventListener('click',downloadRenewalTaskList);
-  $('#renewal-calendar-grid')?.addEventListener('click',event=>{const button=event.target.closest('[data-renewal-document]');if(!button)return;const doc=state.documents.find(item=>item.id===button.dataset.renewalDocument);if(!doc)return;go('vault');$('#vault-search').value=doc.name;renderVault()});
+  $('#renewal-calendar-grid')?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-renewal-document]');
+    if(!button)return;
+    const doc=state.documents.find(item=>item.id===button.dataset.renewalDocument);
+    if(!doc)return;
+    go('vault');
+    $('#vault-search').value=doc.name;
+    $('#vault-status').value='all';
+    renderVault();
+    const target=[...$('#vault-grid').querySelectorAll('[data-doc-id]')].find(item=>item.dataset.docId===doc.id);
+    if(target){
+      target.style.outline='2px solid #526dff';
+      target.style.outlineOffset='3px';
+      target.scrollIntoView({behavior:'smooth',block:'center'});
+      target.setAttribute('tabindex','-1');
+      target.focus({preventScroll:true});
+    }
+  });
   $('#print-passport').onclick=async()=>{await renderPassport();window.print()};
   $('#issue-passport')?.addEventListener('click',()=>issuePassport().catch(error=>toast(error.message)));
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
