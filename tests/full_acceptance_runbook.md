@@ -54,3 +54,8 @@ A green automated test suite does not by itself establish live email, AI, paymen
 ### Public FAQ and Help Centre checks
 
 The responsive shell test also verifies that the public FAQ and Plans sections render, that pricing copy states live charges are disabled, and that the signed-in Help Centre and its navigation entry exist at desktop/tablet/mobile widths. The mocked onboarding browser test opens Help & Support and exercises shortcuts to the evidence vault, buyer checklists and Vendor Passport. The Vite HTTP-origin test checks the same page sections exist in the served document. These are UI/navigation checks, not real customer support delivery or a deployed Preview acceptance test.
+
+
+### Configurable expiry alert acceptance
+
+The Notifications page includes eight supported expiry reminder windows (90, 60, 30, 14, 7, 3, 1 and expiry day). The browser test confirms the existing [30, 7, 0] default selection. The database test `tests/proofport_expiry_alert_preferences.sql` uses two synthetic members in one workspace with different selected windows and verifies each sees only their selected reminder types; the transaction rolls back. The live expiry worker schedules the union of workspace members' windows, then filters notifications by each recipient's own preference. The alert window array is constrained to no more than eight unique values between 0 and 365; empty array disables reminders.
