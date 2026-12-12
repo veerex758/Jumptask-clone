@@ -49,9 +49,9 @@ test('renewal CSV neutralises spreadsheet formulas without stringifying numeric 
   const csv = renewalTasksToCsv([
     { name: '=HYPERLINK("https://bad.example")', category: '  +SUM(1,2)', issuer: '-1+cmd', expiryDate: '2026-12-25', daysUntil: -71, status: '@SUM(1,2)', action: 'Review renewal' },
   ]);
-  assert.match(csv, /"'=HYPERLINK/);
-  assert.match(csv, /"'  \\+SUM/);
-  assert.match(csv, /"'-1\\+cmd"/);
-  assert.match(csv, /"'-@SUM|"'@SUM/);
-  assert.match(csv, /"-71"/);
+  assert.ok(csv.includes("\"'=HYPERLINK"));
+  assert.ok(csv.includes("\"'  +SUM(1,2)\""));
+  assert.ok(csv.includes("\"'-1+cmd\""));
+  assert.ok(csv.includes("\"'@SUM(1,2)\""));
+  assert.ok(csv.includes("\"-71\""));
 });
