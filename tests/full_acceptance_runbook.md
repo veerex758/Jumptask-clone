@@ -59,3 +59,8 @@ The responsive shell test also verifies that the public FAQ and Plans sections r
 ### Configurable expiry alert acceptance
 
 The Notifications page includes eight supported expiry reminder windows (90, 60, 30, 14, 7, 3, 1 and expiry day). The browser test confirms the existing [30, 7, 0] default selection. The database test `tests/proofport_expiry_alert_preferences.sql` uses two synthetic members in one workspace with different selected windows and verifies each sees only their selected reminder types; the transaction rolls back. The live expiry worker schedules the union of workspace members' windows, then filters notifications by each recipient's own preference. The alert window array is constrained to no more than eight unique values between 0 and 365; empty array disables reminders.
+
+
+### CSV portability tests
+
+The one-command suite includes Node tests for the exact CSV helpers used by the app: quoted CSV fields (including newlines and escaped quotes), unmatched quote rejection, blank-row handling, row cap, ISO and DD/MM/YYYY date validation, duplicate fingerprints, cell quoting and spreadsheet formula neutralisation.
