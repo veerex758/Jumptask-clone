@@ -62,3 +62,10 @@ test("CSV export quotes cells and neutralises spreadsheet formula prefixes", () 
   assert.equal(csvCell("   +SUM(1,2)"), '"' + "'   +SUM(1,2)" + '"' );
   assert.equal(csvCell(null), '""');
 });
+
+test("parses UTF-8 BOM-prefixed CSV headers from spreadsheet exports", () => {
+  assert.deepEqual(parseCSV('\\uFEFFdate,amount,description\\r\\n2026-12-01,250,"Office supplies"'), [
+    ["date", "amount", "description"],
+    ["2026-12-01", "250", "Office supplies"],
+  ]);
+});
