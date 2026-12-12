@@ -174,3 +174,19 @@ The email/Paystack worker source is present and type-checked but not deployed. N
 ### Resend retry safety-window control (12 December 2026)
 
 Migration `20261212103000_proofport_email_idempotency_window` adds `last_provider_attempt_at` and a service-role-only pre-send gate. The Resend worker records every provider attempt before sending. If the last uncertain attempt is older than 23 hours, the queue entry is moved to failed/operator-review and neither automatic retry nor manual replay is permitted. This keeps the retry path inside Resend's published 24-hour idempotency-key retention window. The SQL regression now tests both a permitted retry inside the window and refusal to resend/replay after 24 hours. Migration dry-run, application and rollback-only regression passed. Resend itself has not been configured or called.
+
+
+## Final database/security regression update (12 December 2026)
+
+The current feature branch is `feature/proofport-full-acceptance`. After the earlier consolidated acceptance run, two more additive ProofPort migrations were applied and tested:
+- `20261212103000_proofport_email_idempotency_window`
+- `20261212104000_proofport_notification_send_gate`
+- `20261212105000_proofport_jwt_role_claim_checks`
+
+The email send gate now rechecks user opt-in and current profile email immediately before a Resend request. It blocks an uncertain send/replay when the prior provider attempt exceeds the 23-hour safety window (inside the documented Resend 24-hour idempotency retention). Both conditions are covered by the rollback SQL test; no message was sent.
+
+The signed-JWT role migration updated 11 ProofPort privileged functions. The full 19-script ProofPort SQL suite was rerun afterward: AI quota, signup provisioning, Paystack finalisation, webhook receipt, billing grants, expanded business profile, checklist rules, document fingerprint uniqueness, FK indexes, document/Passport/expiry lifecycle, membership security, consultant portfolio isolation, requirement reviews, notifications, RLS, Storage/service grants, Paystack worker lease/replay and the Resend email queue/send-gate tests. All scripts executed without SQL errors; data-changing scripts use synthetic data inside rollback transactions. No Commerce/Aivanta tables were modified.
+
+A catalog query now returns **zero** ProofPort `SECURITY DEFINER` functions that still reference deprecated `auth.role()`. Supabase Security Advisor continues to report the two intentionally authenticated RPCs (`proofport_create_workspace` and `proofport_set_requirement_review`) and the plan-limited leaked-password protection warning; their access checks were inspected, and the latter requires an owner-approved plan decision.
+
+The current app Preview remains the Ready deployment from `3fe273b982555f1138ceb76e0d85d84c11bd28bf` (`https://jumptask-clone-doc3kq5y2-victor-35bc.vercel.app/`) and returned HTTP 200. The user-facing frontend had no changes after that preview commit; later commits are database/Edge Function source and operational documentation. The two new service workers and updated Paystack webhook remain undeployed and unscheduled until secrets, test-mode acceptance and Vault/pg_net setup are complete.
