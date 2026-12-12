@@ -96,7 +96,7 @@ begin
     job_key,workspace_id,document_id,notification_type,expiry_date,scheduled_for
   )
   select d.workspace_id::text || ':' || d.id || ':' || target.notification_type || ':' || d.expiry_date::text,
-    d.workspace_id,d.id,target.notification_type,d.expiry_date,(d.expiry_date-target.day_before)::date
+    d.workspace_id,d.id,target_type.notification_type,d.expiry_date,(d.expiry_date-target.day_before)::date
   from public.documents d
   join workspace_alert_days wad on wad.workspace_id=d.workspace_id
   cross join lateral unnest(coalesce(wad.days_before,array[]::integer[])) as target(day_before)
