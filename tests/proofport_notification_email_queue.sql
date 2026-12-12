@@ -149,6 +149,36 @@ begin
     if sqlerrm not like 'Email replay is unavailable:%' then raise; end if;
   end;
 
+  insert into public.proofport_notifications(
+    workspace_id,user_id,notification_type,title,message,in_app_enabled
+  ) values (
+    current_setting('proofport.email.workspace')::uuid,
+    '97979797-9797-4979-8979-979797979797',
+    'document_uploaded','Opt-out after claim test','No message is sent by this regression.',false
+  );
+  insert into public.proofport_notification_deliveries(notification_id,workspace_id,user_id)
+  select id,workspace_id,user_id
+  from public.proofport_notifications
+  where user_id='97979797-9797-4979-8979-979797979797'
+    and title='Opt-out after claim test';
+
+  select * into v_job from public.proofport_claim_notification_email_deliveries(10,180);
+  if not found then raise exception 'The opt-out race test email could not be claimed'; end if;
+  update public.proofport_notification_preferences
+  set email_enabled=false
+  where workspace_id=current_setting('proofport.email.workspace')::uuid
+    and user_id='97979797-9797-4979-8979-979797979797';
+
+  v_result := public.proofport_begin_notification_email_attempt(v_job.delivery_id);
+  if v_result->>'allowed' <> 'false' or v_result->>'status' <> 'suppressed' then
+    raise exception 'Opt-out after queue claim did not suppress the pending email';
+  end if;
+
+  update public.proofport_notification_preferences
+  set email_enabled=true
+  where workspace_id=current_setting('proofport.email.workspace')::uuid
+    and user_id='97979797-9797-4979-8979-979797979797';
+
   perform set_config('proofport.email.results',
     jsonb_build_object(
       'email_only_notification_created',true,
@@ -162,6 +192,7 @@ begin
       'replayed_first_attempt',1,
       'stale_provider_attempt_blocked',true,
       'stale_manual_replay_blocked',true,
+      'opt_out_after_claim_suppresses_send',true,
       'final_state',v_status
     )::text,true);
 end;
