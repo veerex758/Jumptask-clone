@@ -74,5 +74,8 @@ select jsonb_build_object(
   'only_service_role_can_mark_email_sent', has_function_privilege('service_role','public.proofport_mark_notification_email_sent(uuid,text)','EXECUTE')
     and not has_function_privilege('authenticated','public.proofport_mark_notification_email_sent(uuid,text)','EXECUTE'),
   'only_service_role_can_retry_email', has_function_privilege('service_role','public.proofport_mark_notification_email_retry(uuid,text,integer)','EXECUTE')
-    and not has_function_privilege('authenticated','public.proofport_mark_notification_email_retry(uuid,text,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_mark_notification_email_retry(uuid,text,integer)','EXECUTE'),
+  'only_service_role_can_begin_email_attempt', has_function_privilege('service_role','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
 ) as proofport_security_storage_checks;
