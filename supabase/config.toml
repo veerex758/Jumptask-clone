@@ -1,0 +1,4 @@
+[functions.paystack-webhook-recovery]
+# This endpoint is invoked only by the service-role scheduler. The handler
+# performs an exact service-key check before claiming any recovery work.
+verify_jwt = false
