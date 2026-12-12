@@ -50,8 +50,8 @@ function safeEntryName(value) {
  * This keeps the exporter dependency-free and preserves source files byte-for-byte.
  */
 export function createZipStore(files, options = {}) {
-  if (!Array.isArray(files) || files.length === 0 || files.length > 64) {
-    throw new RangeError("A ZIP pack must contain between 1 and 64 files.");
+  if (!Array.isArray(files) || files.length === 0 || files.length > 1001) {
+    throw new RangeError("A ZIP pack must contain between 1 and 1001 files.");
   }
 
   const timestamp = zipDateTime(options.date || new Date());

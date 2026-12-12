@@ -1,6 +1,10 @@
 
 import { buildAssistantResponse, calculateReadiness, getExpiryInfo, getStoragePath, isAcceptedDocument, suggestDocumentMatches } from './src/domain.js';
+import { evaluateChecklistCompletion, normalizeChecklistCompletionRules } from './src/checklist-rules.js';
+import { findDuplicateDocument } from './src/document-hash.js';
+import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
+import { csvCell, importFingerprint, normaliseImportDate, parseCSV } from './src/csv-import.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -9,6 +13,7 @@ window.startProofPortApp = async (supabase, user) => {
   async function filePut(fileId,blob){transientFiles.set(fileId,blob)}
   async function fileGet(fileId){return transientFiles.get(fileId)||null}
   async function fileDelete(fileId){transientFiles.delete(fileId)}
+  const documentHashCache=new Map();
   const id=()=>crypto.randomUUID().replaceAll('-','').slice(0,24);
   const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   const blankState=()=>({profile:{name:'',legalName:'',registrationRef:'',offering:'',sector:'Retail & trade',industryCategory:'',country:'Nigeria',state:'',city:'',streetAddress:'',currency:'NGN',start:'',contact:'',contactEmail:'',telephone:'',website:'',identificationDetails:'',logoStoragePath:'',location:''},records:[],documents:[],checklists:[]});
@@ -24,10 +29,29 @@ window.startProofPortApp = async (supabase, user) => {
   let recentPaymentAttempts=[];
   let documentVersions=[];
   let notifications=[];
+  let notificationPreference={in_app_enabled:true,email_enabled:false,expiry_alert_days:[30,7,0]};
+  let renewalCalendarCursor=new Date();
   let passports=[];
   let teamMembers=[];
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
+
+  async function inspectDuplicateDocument(file,excludeDocumentId=null){
+    for(const doc of state.documents){if(doc.contentSha256)documentHashCache.set(doc.id,doc.contentSha256)}
+    return findDuplicateDocument(file,state.documents,async doc=>{
+      const transient=await fileGet(doc.id);
+      if(transient)return transient;
+      if(!doc.storagePath)return null;
+      const {data,error}=await supabase.storage.from(BUCKET).download(doc.storagePath);
+      if(error||!data)throw new Error(`Could not inspect existing document "${doc.name}": ${error?.message||'private file unavailable'}`);
+      return data;
+    },documentHashCache,globalThis.crypto,excludeDocumentId,async(doc,hash)=>{
+      if(doc.contentSha256===hash)return;
+      const {error}=await supabase.from('documents').update({content_sha256:hash}).eq('workspace_id',workspaceId).eq('id',doc.id);
+      if(error&&error.code!=='23505')throw new Error(`Could not persist the existing evidence fingerprint: ${error.message}`);
+      if(!error)doc.contentSha256=hash;
+    });
+  }
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
   async function loadCloudState(){
@@ -51,7 +75,7 @@ window.startProofPortApp = async (supabase, user) => {
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     availablePlans=planRows;
     recentPaymentAttempts=paymentRows;
-    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,passportRows]=await Promise.all([
+    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,notificationPreferenceRows,passportRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
       checked(supabase.from('activity_records').select('*').eq('workspace_id',workspaceId),'Activity records'),
@@ -61,11 +85,12 @@ window.startProofPortApp = async (supabase, user) => {
       checked(supabase.from('proofport_requirement_reviews').select('*').eq('workspace_id',workspaceId),'Requirement review overrides'),
       checked(supabase.from('proofport_requirement_review_events').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Requirement review audit history'),
       checked(supabase.from('proofport_document_versions').select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at').eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history'),
-      checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications'),
+      checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Workspace notifications'),
+      checked(supabase.from('proofport_notification_preferences').select('*').eq('workspace_id',workspaceId).eq('user_id',user.id).limit(1),'Notification preferences'),
       checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
     ]);
     const p=profileRows[0]||{};
-    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
+    const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,contentSha256:d.content_sha256||null,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
     const mappedByRequirement=new Map(mappingRows.map(m=>[m.requirement_id,m.document_id]));
     const reviewsByRequirement=new Map(reviewRows.map(r=>[r.requirement_id,r]));
     const reviewEventsByRequirement=new Map();
@@ -87,10 +112,11 @@ window.startProofPortApp = async (supabase, user) => {
       profile:{name:p.business_name||'',legalName:p.legal_name||'',registrationRef:p.registration_ref||'',offering:p.offering||'',sector:p.sector||'Retail & trade',industryCategory:p.industry_category||'',country:p.country||'Nigeria',state:p.state||'',city:p.city||p.location||'',streetAddress:p.street_address||'',currency:p.currency||'NGN',start:p.operating_since||'',contact:p.contact||'',contactEmail:p.contact_email||'',telephone:p.telephone||'',website:p.website||'',identificationDetails:p.identification_details||'',logoStoragePath:p.logo_storage_path||'',location:p.location||p.city||''},
       documents:[...docMap.values()],
       records:recordRows.map(r=>({id:r.id,type:r.record_type,date:r.record_date,amount:Number(r.amount),category:r.category,party:r.counterparty,description:r.description,reference:r.reference,note:r.note,documentId:r.document_id,createdAt:r.created_at})),
-      checklists:checklistRows.map(c=>({id:c.id,buyer:c.buyer,opportunity:c.opportunity,description:c.description||'',validityRule:c.validity_rule||'',additionalConditions:c.additional_conditions||'',status:c.status||'draft',deadline:c.deadline||'',reviewedOn:c.reviewed_on,source:c.source,createdAt:c.created_at,requirements:reqsByChecklist.get(c.id)||[]}))
+      checklists:checklistRows.map(c=>({id:c.id,buyer:c.buyer,opportunity:c.opportunity,description:c.description||'',validityRule:c.validity_rule||'',additionalConditions:c.additional_conditions||'',status:c.status||'draft',deadline:c.deadline||'',reviewedOn:c.reviewed_on,source:c.source,createdAt:c.created_at,completionRules:normalizeChecklistCompletionRules(c),requirements:reqsByChecklist.get(c.id)||[]}))
     };
     documentVersions=versionRows;
     notifications=notificationRows;
+    notificationPreference=notificationPreferenceRows[0]||{in_app_enabled:true,email_enabled:false,expiry_alert_days:[30,7,0]};
     passports=passportRows;
     persistedIds.documents=new Set(docRows.map(x=>x.id));
     persistedIds.records=new Set(recordRows.map(x=>x.id));
@@ -139,11 +165,11 @@ window.startProofPortApp = async (supabase, user) => {
           newlyUploaded.push({doc,path});
           doc.storagePath=path;doc.type=mime;doc.size=file.size;
         }
-        documentRows.push({id:doc.id,workspace_id:workspaceId,name:doc.name,size_bytes:Number(doc.size||0),mime_type:doc.type||'application/pdf',category:doc.category||'Other',issuer:doc.issuer||'',issue_date:doc.issueDate||null,expiry_date:doc.expiryDate||null,note:doc.note||'',storage_path:path,created_at:doc.createdAt||now,updated_at:now});
+        documentRows.push({id:doc.id,workspace_id:workspaceId,name:doc.name,size_bytes:Number(doc.size||0),mime_type:doc.type||'application/pdf',category:doc.category||'Other',issuer:doc.issuer||'',issue_date:doc.issueDate||null,expiry_date:doc.expiryDate||null,note:doc.note||'',storage_path:path,content_sha256:doc.contentSha256||documentHashCache.get(doc.id)||null,created_at:doc.createdAt||now,updated_at:now});
       }
       if(documentRows.length){
         const {error}=await supabase.from('documents').upsert(documentRows,{onConflict:'id'});
-        if(error)throw new Error(`Document metadata: ${error.message}`);
+        if(error){if(error.code==='23505'&&String(error.message||'').includes('content_sha256'))throw new Error('Another workspace member uploaded this exact file at the same time. Refresh the evidence vault and use the existing document.');throw new Error(`Document metadata: ${error.message}`)}
       }
     }catch(error){
       if(newlyUploaded.length){
@@ -164,7 +190,7 @@ window.startProofPortApp = async (supabase, user) => {
 
     const currentChecklistIds=new Set(state.checklists.map(c=>c.id));
     await deleteRemoved('procurement_checklists',persistedIds.checklists,currentChecklistIds);
-    const checklistRows=state.checklists.map(c=>({id:c.id,workspace_id:workspaceId,buyer:c.buyer,opportunity:c.opportunity,description:c.description||'',validity_rule:c.validityRule||'',additional_conditions:c.additionalConditions||'',status:c.status||'draft',deadline:c.deadline||null,reviewed_on:c.reviewedOn,source:c.source,created_at:c.createdAt||now,updated_at:now}));
+    const checklistRows=state.checklists.map(c=>{const rules=normalizeChecklistCompletionRules(c.completionRules);return {id:c.id,workspace_id:workspaceId,buyer:c.buyer,opportunity:c.opportunity,description:c.description||'',validity_rule:c.validityRule||'',additional_conditions:c.additionalConditions||'',minimum_completion_percent:rules.minimumCompletionPercent,include_optional_requirements:rules.includeOptionalRequirements,allow_expiring_soon:rules.allowExpiringSoon,status:c.status||'draft',deadline:c.deadline||null,reviewed_on:c.reviewedOn,source:c.source,created_at:c.createdAt||now,updated_at:now}});
     if(checklistRows.length){const {error}=await supabase.from('procurement_checklists').upsert(checklistRows,{onConflict:'id'});if(error)throw new Error(`Buyer checklists: ${error.message}`)}
     const requirementRows=state.checklists.flatMap(c=>c.requirements.map((r,index)=>({id:r.id,workspace_id:workspaceId,checklist_id:c.id,label:r.label,sort_order:index,is_mandatory:r.isMandatory!==false,validity_rule:r.validityRule||c.validityRule||'',additional_conditions:r.additionalConditions||c.additionalConditions||''})));
     const requirementIds=new Set(requirementRows.map(r=>r.id));
@@ -195,7 +221,7 @@ window.startProofPortApp = async (supabase, user) => {
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications')refreshNotifications().catch(error=>toast(error.message));if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup',help:'Help & support'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications'){renderRenewalCalendar();refreshNotifications().catch(error=>toast(error.message));}if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
@@ -242,7 +268,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
-    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderWorkspaceControls();renderTeamMembers();renderBilling();
+    renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderRenewalCalendar();renderWorkspaceControls();renderTeamMembers();renderBilling();
   }
   function renderRecords(){const q=($('#record-search')?.value||'').toLowerCase(),f=$('#record-filter')?.value||'all';let rows=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).filter(r=>{const text=[r.description,r.party,r.category,r.reference].join(' ').toLowerCase();return (!q||text.includes(q))&&(f==='all'||(f==='income'&&r.type==='income')||(f==='expense'&&r.type==='expense')||(f==='document'&&r.documentId)||(f==='self'&&!r.documentId))});$('#record-count').textContent=`(${rows.length})`;$('#records-body').innerHTML=rows.map(r=>`<tr><td class="muted">${fmtDate(r.date)}</td><td><b>${escapeHtml(r.description)}</b><div class="muted" style="font-size:9px;margin-top:3px">${escapeHtml(r.party||'No counterparty')}${r.reference?' · '+escapeHtml(r.reference):''}</div></td><td>${escapeHtml(r.category)}</td><td>${badge(r)}</td><td style="font-weight:800;color:${r.type==='income'?'#0a9a79':'#253149'}">${r.type==='income'?'+':'−'}${money(r.amount)}</td><td><button class="btn small" data-delete-record="${r.id}">Remove</button></td></tr>`).join('');$('#records-empty').classList.toggle('hide',rows.length>0);$$('[data-delete-record]').forEach(b=>b.addEventListener('click',()=>deleteRecord(b.dataset.deleteRecord)))}
   async function deleteRecord(rid){const r=state.records.find(x=>x.id===rid);if(!r)return;if(!confirm('Remove this record? The supporting file will remain in the document vault.'))return;state.records=state.records.filter(x=>x.id!==rid);save();toast('Saving record removal…')}
@@ -266,7 +292,7 @@ window.startProofPortApp = async (supabase, user) => {
       const linked=state.records.find(r=>r.documentId===d.id);
       const canDelete=['owner','admin'].includes(activeRole);
       const canEdit=['owner','admin','member'].includes(activeRole);
-      return `<div class="doc-card"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
+      return `<div class="doc-card" data-doc-id="${escapeHtml(d.id)}"><div class="doc-icon">▤</div><div class="doc-info"><b title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</b><span>${escapeHtml(d.category||'Other evidence')} · ${sizeLabel} KB · Version ${d.versionNumber||1}</span><span>${escapeHtml(d.issuer|| (linked?linked.description:'Owner-supplied document'))}</span><span>Issue date: ${d.issueDate?fmtDate(d.issueDate):'Not recorded'} · Expiry: ${d.expiryDate?fmtDate(d.expiryDate):'Not recorded'}</span><span><i class="pill ${status.key==='unknown'?'self':status.key}">${status.label}</i></span><div class="doc-actions"><button class="btn small" data-download-doc="${d.id}">Download</button><button class="btn small" data-doc-versions="${d.id}">Version history</button>${canEdit?`<button class="btn small" data-new-doc-version="${d.id}">Upload version</button>`:''}${canDelete?`<button class="btn small" data-delete-doc="${d.id}">Delete</button>`:''}</div></div></div>`;
     }).join('');
     $('#vault-empty').classList.toggle('hide',docs.length>0);
     $$('[data-download-doc]').forEach(b=>b.addEventListener('click',()=>downloadDoc(b.dataset.downloadDoc)));
@@ -287,18 +313,22 @@ window.startProofPortApp = async (supabase, user) => {
     const doc=state.documents.find(item=>item.id===documentId);
     if(!doc)throw new Error('The document no longer exists in this workspace.');
     if(!isAcceptedDocument({type:file.type,size:file.size}))throw new Error('Use a supported PDF, JPEG, PNG, DOCX, XLSX or CSV file no larger than 10 MB.');
+    const inspection=await inspectDuplicateDocument(file,documentId);
+    if(inspection.duplicate)throw new Error(`This file already exists as "${inspection.duplicate.name}" in this workspace.`);
     const path=`${workspaceId}/${documentId}/versions/${crypto.randomUUID().replaceAll('-','')}-${safeObjectName(file.name||doc.name)}`;
     const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
     if(uploadError)throw new Error(`Private version upload failed: ${uploadError.message}`);
     const previous={storagePath:doc.storagePath,size:doc.size,type:doc.type};
     const {error:updateError}=await supabase.from('documents').update({
-      storage_path:path,size_bytes:file.size,mime_type:file.type,updated_at:new Date().toISOString()
+      storage_path:path,size_bytes:file.size,mime_type:file.type,content_sha256:inspection.hash,updated_at:new Date().toISOString()
     }).eq('workspace_id',workspaceId).eq('id',documentId);
     if(updateError){
       await supabase.storage.from(BUCKET).remove([path]).catch(()=>{});
+      if(updateError.code==='23505'&&String(updateError.message||'').includes('content_sha256'))throw new Error('Another workspace member added this exact file while you were updating it. Refresh the evidence vault and use the existing document.');
       throw new Error(`Document version could not be recorded: ${updateError.message}`);
     }
-    doc.storagePath=path;doc.size=file.size;doc.type=file.type;
+    doc.storagePath=path;doc.size=file.size;doc.type=file.type;doc.contentSha256=inspection.hash;
+    documentHashCache.set(documentId,inspection.hash);
     try{
       await refreshDocumentVersions();
       const latest=documentVersions.filter(row=>row.document_id===doc.id).sort((a,b)=>b.version_number-a.version_number)[0];
@@ -372,6 +402,7 @@ window.startProofPortApp = async (supabase, user) => {
       const optionalCount=c.requirements.length-mandatory.length;
       const matchedMandatory=mandatory.filter(r=>requirementStatus(r).label==='Matched').length;
       const missing=mandatory.length-matchedMandatory;
+      const completion=evaluateChecklistCompletion(c.requirements,c.completionRules,r=>requirementStatus(r).label);
       const requirementRows=c.requirements.map(r=>{
         const status=requirementStatus(r);
         const options=docs.map(d=>`<option value="${d.id}" ${r.documentId===d.id?'selected':''}>${escapeHtml(d.name)} · ${escapeHtml(d.category||'Uncategorised')}</option>`).join('');
@@ -383,7 +414,7 @@ window.startProofPortApp = async (supabase, user) => {
         const linkedMarkup=linkedDoc?`<small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(linkedDoc.name)} · ${escapeHtml(linkedDoc.issuer||'Issuer not recorded')}</small>`:suggestionHtml;
         return `<div class="requirement-row" style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:13px 0;border-top:1px solid #eff1f5"><div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:11px">${escapeHtml(r.label)}</b><span class="pill ${r.isMandatory===false?'self':'warn'}">${r.isMandatory===false?'Optional':'Mandatory'}</span><span class="pill ${status.key}">${escapeHtml(status.label)}</span></div><small style="display:block;color:var(--muted);font-size:9px;margin-top:4px">${escapeHtml(status.reason)}</small>${r.validityRule?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Validity rule: '+escapeHtml(r.validityRule)+'</small>':''}${r.additionalConditions?'<small style="display:block;color:var(--muted);font-size:9px;margin-top:3px">Buyer conditions: '+escapeHtml(r.additionalConditions)+'</small>':''}${linkedMarkup}${reviewHistory}</div><div><select class="field" style="width:100%" data-map-requirement data-checklist-id="${c.id}" data-requirement-id="${r.id}"><option value="">Not linked</option>${options}</select></div><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:7px;align-items:center"><select class="field" data-review-status>${reviewStatusOptions}</select><input class="field" data-review-reason minlength="6" maxlength="1000" placeholder="Reviewer reason (6–1000 characters)" value="${escapeHtml(r.manualOverrideReason||'')}"/><button class="btn small" data-save-requirement-review data-checklist-id="${c.id}" data-requirement-id="${r.id}">Save review</button></div></div>`;
       }).join('');
-      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-edit-checklist="${c.id}">Edit</button><button class="btn small" data-duplicate-checklist="${c.id}">Duplicate</button><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Coverage</span><b>${matchedMandatory}/${mandatory.length} mandatory matched · ${missing} outstanding · ${optionalCount} optional</b></div><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
+      return `<article class="card"><div class="card-head"><div><h3>${escapeHtml(c.buyer)}</h3><p>${escapeHtml(c.opportunity)}${c.deadline?' · Deadline '+fmtDate(c.deadline):''}</p></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-edit-checklist="${c.id}">Edit</button><button class="btn small" data-duplicate-checklist="${c.id}">Duplicate</button><button class="btn small" data-download-pack="${c.id}">Download pack</button><button class="btn small" data-print-checklist="${c.id}">Print report</button><button class="btn small danger" data-delete-checklist="${c.id}">Delete</button></div></div>${c.description?'<p class="sub">'+escapeHtml(c.description)+'</p>':''}<div class="provenance-row"><span>Source / notice</span><b>${escapeHtml(c.source)}</b></div><div class="provenance-row"><span>Requirements checked</span><b>${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}</b></div>${c.validityRule?'<div class="provenance-row"><span>Validity rule</span><b>'+escapeHtml(c.validityRule)+'</b></div>':''}${c.additionalConditions?'<div class="provenance-row"><span>Additional conditions</span><b>'+escapeHtml(c.additionalConditions)+'</b></div>':''}<div class="provenance-row"><span>Checklist status</span><b>${escapeHtml(c.status||'draft')}</b></div><div class="provenance-row"><span>Evidence review</span><b>${matchedMandatory}/${mandatory.length} mandatory marked matched · ${missing} outstanding · ${optionalCount} optional</b></div><div class="provenance-row"><span>Configured planning progress</span><b>${completion.completedRequirements}/${completion.totalRequirements} counted · ${completion.percentage}% (target ${completion.minimumCompletionPercent}%) · ${completion.thresholdMet?'Tracking target met':'Target not met'}${completion.excludedOptionalRequirements?` · ${completion.excludedOptionalRequirements} optional excluded`:''}</b></div><div style="height:7px;background:#edf0f5;border-radius:99px;overflow:hidden;margin-top:6px"><div style="height:100%;width:${completion.percentage}%;background:${completion.thresholdMet?'#11a887':'#526dff'};border-radius:99px"></div></div><small style="display:block;color:var(--muted);font-size:9px;margin-top:5px">Planning indicator only. Buyer acceptance, document authenticity and tender eligibility are assessed separately.</small><div style="margin-top:12px"><b style="font-size:11px">Requirement mapping</b>${requirementRows}</div><div class="callout">A linked file is owner-supplied evidence only. Review its contents, date and buyer-specific acceptability before submission.</div></article>`;
     }).join('');
     $('#checklist-empty').classList.toggle('hide',state.checklists.length>0);
     $$('[data-map-requirement]').forEach(el=>el.addEventListener('change',async()=>{
@@ -465,6 +496,10 @@ window.startProofPortApp = async (supabase, user) => {
       $('#c-validity-rule').value=checklist.validityRule||'';
       $('#c-additional-conditions').value=checklist.additionalConditions||'';
       if($('#c-status'))$('#c-status').value=checklist.status||'draft';
+      const completionRules=normalizeChecklistCompletionRules(checklist.completionRules);
+      $('#c-completion-target').value=String(completionRules.minimumCompletionPercent);
+      $('#c-include-optional').value=completionRules.includeOptionalRequirements?'yes':'no';
+      $('#c-allow-expiring').value=completionRules.allowExpiringSoon?'yes':'no';
       $('#c-requirements').value=(checklist.requirements||[]).map(item=>(item.isMandatory===false?'[Optional] ':'')+item.label).join('\n');
       $('#checklist-form button[type="submit"]').textContent='Save checklist changes';
       $('#checklist-form').scrollIntoView({behavior:'smooth',block:'center'});
@@ -497,11 +532,12 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function printChecklist(cid){
     const c=state.checklists.find(x=>x.id===cid);if(!c)return;
+    const completion=evaluateChecklistCompletion(c.requirements,c.completionRules,r=>requirementStatus(r).label);
     const lines=c.requirements.map(r=>{
       const doc=state.documents.find(d=>d.id===r.documentId),status=requirementStatus(r);
       return `<li><b>${escapeHtml(r.label)}</b> · ${r.isMandatory===false?'Optional':'Mandatory'}<br/>Status: ${escapeHtml(status.label)} — ${escapeHtml(status.reason)}${doc?' · File: '+escapeHtml(doc.name)+' · Category: '+escapeHtml(doc.category||'Not recorded'):' '}${r.validityRule?' · Validity: '+escapeHtml(r.validityRule):''}${r.additionalConditions?' · Conditions: '+escapeHtml(r.additionalConditions):''}${r.manualOverrideReason?' · Reviewer note: '+escapeHtml(r.manualOverrideReason):''}</li>`;
     }).join('');
-    $('#print-sheet').innerHTML=`<div style="font-size:11px;color:#526dff;font-weight:800;letter-spacing:1.4px">PROOFPORT · BUYER READINESS REPORT</div><h1>${escapeHtml(c.buyer)}</h1><p><b>Opportunity:</b> ${escapeHtml(c.opportunity)}<br/><b>Description:</b> ${escapeHtml(c.description||'Not recorded')}<br/><b>Deadline:</b> ${c.deadline?fmtDate(c.deadline):'Not recorded'}<br/><b>Requirements checked:</b> ${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}<br/><b>Source:</b> ${escapeHtml(c.source)}<br/><b>Validity rule:</b> ${escapeHtml(c.validityRule||'Not specified')}<br/><b>Additional conditions:</b> ${escapeHtml(c.additionalConditions||'None recorded')}</p><ol>${lines}</ol><div class="notice"><b>Important:</b> This report is a user-generated preparation aid. A linked file is not independently verified, and this report does not establish eligibility or buyer acceptance. Review the current notice and submit all original documents through the buyer's required channel.</div><p style="color:#77839a">Generated locally by ProofPort · ${fmtDate(today())}</p>`;
+    $('#print-sheet').innerHTML=`<div style="font-size:11px;color:#526dff;font-weight:800;letter-spacing:1.4px">PROOFPORT · BUYER READINESS REPORT</div><h1>${escapeHtml(c.buyer)}</h1><p><b>Opportunity:</b> ${escapeHtml(c.opportunity)}<br/><b>Description:</b> ${escapeHtml(c.description||'Not recorded')}<br/><b>Deadline:</b> ${c.deadline?fmtDate(c.deadline):'Not recorded'}<br/><b>Requirements checked:</b> ${c.reviewedOn?fmtDate(c.reviewedOn):'Not recorded'}<br/><b>Source:</b> ${escapeHtml(c.source)}<br/><b>Validity rule:</b> ${escapeHtml(c.validityRule||'Not specified')}<br/><b>Additional conditions:</b> ${escapeHtml(c.additionalConditions||'None recorded')}<br/><b>Configured planning progress:</b> ${completion.completedRequirements}/${completion.totalRequirements} counted (${completion.percentage}%; target ${completion.minimumCompletionPercent}%) — ${completion.thresholdMet?'tracking target met':'target not met'}<br/><b>Optional requirements:</b> ${completion.includedOptionalRequirements?'included':'excluded'}<br/><b>Expiring-soon evidence:</b> ${completion.allowExpiringSoon?'counted for planning only':'not counted'}</p><ol>${lines}</ol><div class="notice"><b>Important:</b> This report is a user-generated preparation aid. A linked file is not independently verified, and this report does not establish eligibility or buyer acceptance. Review the current notice and submit all original documents through the buyer's required channel.</div><p style="color:#77839a">Generated locally by ProofPort · ${fmtDate(today())}</p>`;
     document.body.classList.add('print-checklist');
     const cleanup=()=>document.body.classList.remove('print-checklist');
     window.addEventListener('afterprint',cleanup,{once:true});
@@ -614,8 +650,11 @@ window.startProofPortApp = async (supabase, user) => {
         &&(existing.additionalConditions||'')===item.additionalConditions;
       return unchanged?{...existing,...item}:{...item,id:id(),documentId:null,manualOverrideStatus:null,manualOverrideReason:'',manualReviewedAt:null,reviewHistory:[]};
     });
+    const rawTarget=Number($('#c-completion-target').value);
+    if(!Number.isInteger(rawTarget)||rawTarget<1||rawTarget>100){toast('Completion target must be a whole number from 1 to 100.');return}
+    const completionRules=normalizeChecklistCompletionRules({minimumCompletionPercent:rawTarget,includeOptionalRequirements:$('#c-include-optional').value==='yes',allowExpiringSoon:$('#c-allow-expiring').value==='yes'});
     const updatedChecklist={
-      id:editingChecklistId||id(),buyer:buyer.slice(0,160),opportunity:opportunity.slice(0,200),
+      id:editingChecklistId||id(),buyer:buyer.slice(0,160),opportunity:opportunity.slice(0,200),completionRules,
       description:$('#c-description').value.trim().slice(0,1500),validityRule,additionalConditions,
       status:$('#c-status')?.value||'draft',deadline,reviewedOn,source:source.slice(0,500),
       createdAt:previous?.createdAt||new Date().toISOString(),requirements
@@ -626,6 +665,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#checklist-form').reset();
     $('#checklist-form button[type="submit"]').textContent='Create checklist';
     $('#c-reviewed').value=today();
+    $('#c-completion-target').value='100';$('#c-include-optional').value='no';$('#c-allow-expiring').value='no';
     save();
     toast(previous?'Buyer checklist updated':'Buyer checklist created');
   });
@@ -634,6 +674,7 @@ window.startProofPortApp = async (supabase, user) => {
     $('#checklist-form').reset();
     $('#checklist-form button[type="submit"]').textContent='Create checklist';
     $('#c-cancel-edit').hidden=true;
+    $('#c-completion-target').value='100';$('#c-include-optional').value='no';$('#c-allow-expiring').value='no';
     $('#c-reviewed').value=today();
   });
   $('#checklist-starter').onclick=()=>{$('#c-requirements').value=['CAC incorporation / business registration evidence','Tax clearance / TIN evidence','Bank reference or capability letter','Audited accounts, if required','Pension / ITF / NSITF compliance, if required','Professional licence or sector permit, if required','Insurance / HSE documents, if required','Company profile and key personnel','Evidence of similar past projects'].join('\n');$('#c-reviewed').value=today();if(!$('#c-source').value)$('#c-source').value='Replace with the buyer’s current notice URL / reference';toast('Illustrative list loaded · verify against the live buyer notice')};
@@ -742,7 +783,23 @@ window.startProofPortApp = async (supabase, user) => {
   }
   function fillProfile(){const p=state.profile;$('#p-logo').value='';$('#p-logo-status').textContent=p.logoStoragePath?'A business logo is currently stored privately. Select a PNG or JPEG to replace it.':'PNG or JPEG, maximum 2 MB. Stored in your private ProofPort workspace.';$('#p-name').value=p.name||'';$('#p-legal-name').value=p.legalName||'';$('#p-registration').value=p.registrationRef||'';$('#p-offering').value=p.offering||'';$('#p-sector').value=p.sector||'Retail & trade';$('#p-industry-category').value=p.industryCategory||'';$('#p-country').value=p.country||'Nigeria';$('#p-state').value=p.state||'';$('#p-city').value=p.city||p.location||'';$('#p-address').value=p.streetAddress||'';$('#p-currency').value=p.currency||'NGN';$('#p-start').value=p.start||'';$('#p-contact').value=p.contact||'';$('#p-contact-email').value=p.contactEmail||'';$('#p-telephone').value=p.telephone||'';$('#p-website').value=p.website||'';$('#p-identification').value=p.identificationDetails||'';openModal('profile-modal')}
   function fillRecord(){ $('#record-form').reset();$('#r-date').value=today();$('#record-modal-title').textContent='Add business record';openModal('record-modal')}
-  $('#record-form').addEventListener('submit',async e=>{e.preventDefault();const amount=Number($('#r-amount').value);if(!Number.isFinite(amount)||amount<=0){toast('Enter a valid amount');return}const file=$('#r-file').files[0];if(file&&file.size>10*1024*1024){toast('Please attach a file smaller than 10 MB');return}let docId=null;if(file){docId=id();try{await filePut(docId,file)}catch(err){toast('Could not prepare the file for upload');return}state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,createdAt:new Date().toISOString()})}state.records.push({id:id(),type:$('#r-type').value,date:$('#r-date').value,amount,category:$('#r-category').value,party:$('#r-party').value.trim(),description:$('#r-description').value.trim(),reference:$('#r-reference').value.trim(),note:$('#r-note').value.trim(),documentId:docId,createdAt:new Date().toISOString()});save();closeModal('record-modal');toast('Saving business record…')});
+  $('#record-form').addEventListener('submit',async e=>{
+    e.preventDefault();const amount=Number($('#r-amount').value);
+    if(!Number.isFinite(amount)||amount<=0){toast('Enter a valid amount');return}
+    const file=$('#r-file').files[0];
+    if(file&&file.size>10*1024*1024){toast('Please attach a file smaller than 10 MB');return}
+    let docId=null;
+    if(file){
+      let inspection;
+      try{inspection=await inspectDuplicateDocument(file)}catch(error){toast(`Duplicate check failed: ${error.message}`);return}
+      if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
+      docId=id();
+      try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
+      state.documents.push({id:docId,name:file.name,size:file.size,type:file.type,contentSha256:inspection.hash,createdAt:new Date().toISOString()})
+    }
+    state.records.push({id:id(),type:$('#r-type').value,date:$('#r-date').value,amount,category:$('#r-category').value,party:$('#r-party').value.trim(),description:$('#r-description').value.trim(),reference:$('#r-reference').value.trim(),note:$('#r-note').value.trim(),documentId:docId,createdAt:new Date().toISOString()});
+    save();closeModal('record-modal');toast('Saving business record…')
+  });
   function fillDocument(){$('#document-form').reset();openModal('document-modal')}
   $('#document-form').addEventListener('submit',async e=>{
     e.preventDefault();const file=$('#d-file').files[0];
@@ -751,9 +808,12 @@ window.startProofPortApp = async (supabase, user) => {
     const issueDate=$('#d-issue-date').value,expiryDate=$('#d-expiry-date').value;
     if(issueDate&&!isValidDateISO(issueDate)||expiryDate&&!isValidDateISO(expiryDate)){toast('Enter valid issue and expiry dates');return}
     if(issueDate&&expiryDate&&expiryDate<issueDate){toast('Expiry date cannot be earlier than issue date');return}
+    let inspection;
+    try{inspection=await inspectDuplicateDocument(file)}catch(error){toast(`Duplicate check failed: ${error.message}`);return}
+    if(inspection.duplicate){toast(`Upload cancelled: this file already exists as "${inspection.duplicate.name}".`);return}
     const docId=id();
-    try{await filePut(docId,file)}catch(err){toast('Could not prepare the file for upload');return}
-    state.documents.push({id:docId,name:$('#d-name').value.trim().slice(0,180),size:file.size,type:file.type,createdAt:new Date().toISOString(),category:$('#d-category').value,issuer:$('#d-issuer').value.trim().slice(0,160),issueDate,expiryDate,note:$('#d-note').value.trim().slice(0,1000)});
+    try{await filePut(docId,file);documentHashCache.set(docId,inspection.hash)}catch(err){toast('Could not prepare the file for upload');return}
+    state.documents.push({id:docId,name:$('#d-name').value.trim().slice(0,180),size:file.size,type:file.type,contentSha256:inspection.hash,createdAt:new Date().toISOString(),category:$('#d-category').value,issuer:$('#d-issuer').value.trim().slice(0,160),issueDate,expiryDate,note:$('#d-note').value.trim().slice(0,1000)});
     save();closeModal('document-modal');toast('Saving document to private workspace…');
   });
   $('#profile-form').addEventListener('submit',async e=>{
@@ -788,11 +848,34 @@ window.startProofPortApp = async (supabase, user) => {
   $('#add-record-main').onclick=fillRecord;$('#add-record-page').onclick=fillRecord;$('#vault-upload').onclick=()=>{fillDocument()};$('#passport-edit').onclick=fillProfile;$('#settings-edit').onclick=fillProfile;
   $('#record-search').addEventListener('input',renderRecords);$('#record-filter').addEventListener('change',renderRecords);
   $('#vault-search')?.addEventListener('input',renderVault);$('#vault-status')?.addEventListener('change',renderVault);
+  $('#renewal-prev')?.addEventListener('click',()=>{renewalCalendarCursor=new Date(renewalCalendarCursor.getFullYear(),renewalCalendarCursor.getMonth()-1,1);renderRenewalCalendar()});
+  $('#renewal-next')?.addEventListener('click',()=>{renewalCalendarCursor=new Date(renewalCalendarCursor.getFullYear(),renewalCalendarCursor.getMonth()+1,1);renderRenewalCalendar()});
+  $('#renewal-current')?.addEventListener('click',()=>{renewalCalendarCursor=new Date();renderRenewalCalendar()});
+  $('#renewal-export')?.addEventListener('click',downloadRenewalTaskList);
+  $('#renewal-calendar-grid')?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-renewal-document]');
+    if(!button)return;
+    const doc=state.documents.find(item=>item.id===button.dataset.renewalDocument);
+    if(!doc)return;
+    go('vault');
+    $('#vault-search').value=doc.name;
+    $('#vault-status').value='all';
+    renderVault();
+    const target=[...$('#vault-grid').querySelectorAll('[data-doc-id]')].find(item=>item.dataset.docId===doc.id);
+    if(target){
+      target.style.outline='2px solid #526dff';
+      target.style.outlineOffset='3px';
+      target.scrollIntoView({behavior:'smooth',block:'center'});
+      target.setAttribute('tabindex','-1');
+      target.focus({preventScroll:true});
+    }
+  });
   $('#print-passport').onclick=async()=>{await renderPassport();window.print()};
   $('#issue-passport')?.addEventListener('click',()=>issuePassport().catch(error=>toast(error.message)));
   function download(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   function isValidDateISO(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value}
   async function exportBackup(){
+    if(state.documents.length>1000||state.records.length>20000||state.checklists.length>500)throw new Error('This workspace exceeds the backup limits of 1,000 documents, 20,000 activity records or 500 buyer checklists.');
     if(state.documents.some(document=>!document.storagePath))throw new Error('Every document must finish syncing before a full backup can be created.');
     const archiveFiles=[];
     const documentManifest=[];
@@ -818,7 +901,9 @@ window.startProofPortApp = async (supabase, user) => {
       checklists:state.checklists,
       note:'This portable backup contains the current original file for each document. Older document versions remain in the source workspace version history and are not included in this portable archive.'
     };
-    archiveFiles.unshift({name:'backup.json',data:JSON.stringify(payload,null,2)});
+    const manifestBytes=new TextEncoder().encode(JSON.stringify(payload,null,2));
+    if(totalBytes+manifestBytes.byteLength>50*1024*1024)throw new Error('Original files plus backup metadata exceed the 50 MB ZIP limit. Remove files or export a smaller workspace.');
+    archiveFiles.unshift({name:'backup.json',data:manifestBytes});
     download(`proofport-full-backup-${today()}.zip`,createZipStore(archiveFiles));
     toast(`Full backup downloaded · ${documentManifest.length} original file(s) included.`);
   }
@@ -829,7 +914,7 @@ window.startProofPortApp = async (supabase, user) => {
       payload=JSON.parse(await file.text());
       if(payload.format!=='proofport-metadata-export-v1')throw new Error('Unsupported JSON backup format.');
     }else{
-      const entries=await readZipStore(file,{maxBytes:50*1024*1024,maxEntries:64});
+      const entries=await readZipStore(file,{maxBytes:50*1024*1024,maxEntries:1001});
       files=new Map(entries.map(entry=>[entry.name,entry.data]));
       const metadata=files.get('backup.json');
       if(!metadata)throw new Error('The ZIP does not contain backup.json.');
@@ -890,7 +975,7 @@ window.startProofPortApp = async (supabase, user) => {
         `Original files to restore: ${restoredDocuments.length}`,
         `Activity records to add: ${restoredRecords.length}`,
         `Buyer checklists to add: ${restoredChecklists.length}`,
-        legacy?'This is an older metadata-only backup; original document files are not present.':'Current original document files will be uploaded to this workspace’s private bucket.',
+        legacy?'This is an older metadata-only export. It restores the profile, activity records and checklists only; document metadata and original files cannot be recreated from this format.':'Current original document files will be uploaded to this workspace’s private bucket.',
         'Restore merges the backup into the active workspace and replaces its business profile. Existing records are not deleted. Document IDs are regenerated to avoid collisions.'
       ].join('\n');
       if(!confirm(confirmation+'\n\nContinue restoring into this workspace?')){
@@ -958,41 +1043,11 @@ window.startProofPortApp = async (supabase, user) => {
     try{await restoreBackupFile(file)}catch(error){toast(error.message||'Backup restore failed')}
     finally{event.target.value=''}
   });
-  function csvCell(value){let text=String(value??'');if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"'}
   $('#csv-export').onclick=()=>{const rows=[['date','type','amount','currency','category','counterparty','description','reference','document_attached'],...state.records.map(r=>[r.date,r.type,r.amount,state.profile.currency,r.category,r.party,r.description,r.reference,!!r.documentId])];const csv=rows.map(row=>row.map(csvCell).join(',')).join('\r\n');download('proofport-records-'+today()+'.csv',new Blob([csv],{type:'text/csv;charset=utf-8'}));toast('CSV exported')};
   async function clearWorkspace(confirmFirst=true){if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can clear all workspace data.');return}if(confirmFirst&&!confirm('Delete all ProofPort records, documents, document versions and profile data from this workspace? Create a full ZIP backup first if needed.'))return;state={profile:{name:'',registrationRef:'',offering:'',sector:'Retail & trade',country:'Nigeria',currency:'NGN',start:'',contact:'',location:''},records:[],documents:[],checklists:[]};save();toast('Workspace changes queued')};
   $('#reset-data').onclick=()=>clearWorkspace(true);
   // CSV import: supported columns include date, amount, type/direction, description/narration, category, counterparty/party, reference.
   const importBtn=document.createElement('input');importBtn.type='file';importBtn.accept='.csv,text/csv';importBtn.className='hide';document.body.append(importBtn);const importControl=document.createElement('button');importControl.className='btn small';importControl.textContent='↑ Import CSV';$('#csv-export').before(importControl);importControl.onclick=()=>importBtn.click();
-  function parseCSV(text){
-    const rows=[];let row=[],value='',quoted=false;
-    for(let i=0;i<text.length;i++){
-      const c=text[i],next=text[i+1];
-      if(c==='"'&&quoted&&next==='"'){value+='"';i++}
-      else if(c==='"'){quoted=!quoted}
-      else if(c===','&&!quoted){row.push(value);value=''}
-      else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&next==='\n')i++;row.push(value);if(row.some(x=>x.trim()))rows.push(row);row=[];value=''}
-      else value+=c;
-    }
-    if(quoted)throw new Error('CSV has an unmatched quotation mark');
-    row.push(value);if(row.some(x=>x.trim()))rows.push(row);
-    if(rows.length>20001)throw new Error('This prototype supports up to 20,000 CSV data rows per import');
-    return rows;
-  }
-  function normaliseImportDate(raw){
-    const value=String(raw||'').trim();
-    if(isValidDateISO(value))return value;
-    const match=value.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
-    if(!match)return null;
-    const day=Number(match[1]),month=Number(match[2]),year=Number(match[3]);
-    const iso=`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    return isValidDateISO(iso)?iso:null; // Slash/dash dates are interpreted as DD/MM/YYYY.
-  }
-  function importFingerprint(record){
-    const normal=value=>String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
-    const base=[record.date,record.type,Number(record.amount).toFixed(2)];
-    return record.reference?base.concat(normal(record.reference)).join('|'):base.concat(normal(record.party),normal(record.description),normal(record.category)).join('|');
-  }
   importBtn.addEventListener('change',async e=>{
     const file=e.target.files[0];if(!file)return;
     try{
@@ -1096,19 +1151,101 @@ window.startProofPortApp = async (supabase, user) => {
 
   async function refreshNotifications(){
     notifications=await checked(supabase.from('proofport_notifications').select('*')
-      .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Expiry notifications');
+      .eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Workspace notifications');
     renderNotifications();
   }
   function renderNotifications(){
     const host=$('#notification-list');if(!host)return;
-    const visible=notifications.filter(item=>!item.dismissed_at);
+    const visible=notifications.filter(item=>!item.dismissed_at&&item.in_app_enabled!==false);
     const unread=visible.filter(item=>!item.read_at).length;
     const count=$('#notification-count');if(count)count.textContent=unread?String(unread):'';
-    const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=`${unread} unread`;
-    host.innerHTML=visible.length?visible.map(item=>`<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>${escapeHtml(item.title)}</b><p>${fmtDate(String(item.created_at).slice(0,10))} · Expires ${fmtDate(item.expiry_date)}</p></div><i class="pill ${item.read_at?'self':'warn'}">${item.read_at?'Read':'Unread'}</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">${escapeHtml(item.message)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${item.read_at?'':`<button class="btn small" data-read-notification="${item.id}">Mark read</button>`}<button class="btn small" data-dismiss-notification="${item.id}">Dismiss</button><button class="btn small" data-goto="vault">Open evidence vault</button></div></article>`).join(''):'<div class="empty"><strong>No expiry notifications</strong>ProofPort will show alerts here when document expiry dates enter the 30-day renewal window.</div>';
+    const pageCount=$('#notification-unread-count');if(pageCount)pageCount.textContent=unread+' unread';
+    const preferenceToggle=$('#notification-inapp-enabled');
+    if(preferenceToggle)preferenceToggle.checked=notificationPreference.in_app_enabled!==false;
+    const emailPreferenceToggle=$('#notification-email-enabled');
+    if(emailPreferenceToggle)emailPreferenceToggle.checked=notificationPreference.email_enabled===true;
+    const selectedExpiryDays=Array.isArray(notificationPreference.expiry_alert_days)?notificationPreference.expiry_alert_days:[30,7,0];
+    $$('[data-expiry-alert-day]').forEach(input=>{input.checked=selectedExpiryDays.includes(Number(input.value));});
+    const kindLabels={
+      document_uploaded:'Evidence upload',document_replaced:'Evidence replacement',
+      document_metadata_updated:'Evidence details',business_profile_created:'Business profile',
+      profile_updated:'Business profile',checklist_created:'Buyer checklist',
+      checklist_updated:'Buyer checklist',requirement_added:'Buyer requirement',
+      requirement_updated:'Buyer requirement',evidence_mapped:'Evidence matching',
+      requirement_reviewed:'Requirement review',subscription_changed:'Billing update',
+      expires_in_30_days:'Renewal reminder',expires_in_7_days:'Renewal reminder',expired:'Expired evidence'
+    };
+    function destinationFor(item){
+      if(item.entity_type==='document')return 'vault';
+      if(item.entity_type==='checklist'||item.entity_type==='requirement')return 'checklists';
+      if(item.entity_type==='subscription')return 'billing';
+      return 'overview';
+    }
+    host.innerHTML=visible.length?visible.map(item=>{
+      const customReminder=item.notification_type.match(/^expires_in_(\\d+)_days$/);
+      const detail=item.expiry_date?'Expires '+fmtDate(item.expiry_date):(kindLabels[item.notification_type]||(customReminder?'Renewal reminder · '+customReminder[1]+' days':'Workspace activity'));
+      const destination=item.entity_type?destinationFor(item):'vault';
+      const destinationLabel=destination==='vault'?'Open evidence vault':destination==='checklists'?'Open buyer checklists':destination==='billing'?'Open billing':'Open dashboard';
+      const readButton=item.read_at?'':'<button class="btn small" data-read-notification="'+escapeHtml(item.id)+'">Mark read</button>';
+      return '<article class="card" style="padding:14px;margin-bottom:10px"><div class="card-head"><div><b>'+escapeHtml(item.title)+'</b><p>'+fmtDate(String(item.created_at).slice(0,10))+' · '+escapeHtml(detail)+'</p></div><i class="pill '+(item.read_at?'self':'warn')+'">'+(item.read_at?'Read':'Unread')+'</i></div><p style="font-size:11px;line-height:1.6;margin:8px 0">'+escapeHtml(item.message)+'</p><div style="display:flex;gap:8px;flex-wrap:wrap">'+readButton+'<button class="btn small" data-dismiss-notification="'+escapeHtml(item.id)+'">Dismiss</button><button class="btn small" data-goto="'+destination+'">'+destinationLabel+'</button></div></article>';
+    }).join(''):'<div class="empty"><strong>No notifications yet</strong>Workspace events and document-expiry reminders will appear here for the active business.</div>';
     $$('[data-read-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.readNotification,{read_at:new Date().toISOString()})));
     $$('[data-dismiss-notification]').forEach(button=>button.addEventListener('click',()=>updateNotification(button.dataset.dismissNotification,{dismissed_at:new Date().toISOString()})));
     host.querySelectorAll('[data-goto]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.goto)));
+  }
+  $('#notification-expiry-days')?.addEventListener('change',async()=>{
+    const container=$('#notification-expiry-days');
+    const selected=[...container.querySelectorAll('[data-expiry-alert-day]:checked')].map(input=>Number(input.value)).sort((a,b)=>b-a);
+    if(selected.length>8){toast('Choose up to eight expiry reminder windows.');renderNotifications();return}
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,expiry_alert_days:selected,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){toast('Expiry reminder settings were not saved: '+error.message);renderNotifications();return}
+    notificationPreference=data;
+    toast(selected.length?'Expiry reminder windows saved.':'Expiry reminders disabled for this workspace member.');
+  });
+  $('#notification-email-enabled')?.addEventListener('change',async event=>{
+    const enabled=Boolean(event.target.checked);
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,email_enabled:enabled,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){event.target.checked=!enabled;toast('Email preference was not saved: '+error.message);return}
+    notificationPreference=data;
+    toast(enabled?'Email alerts enabled. Delivery will begin after the ProofPort sender is configured.':'Email alerts disabled for this workspace.');
+  });
+  $('#notification-inapp-enabled')?.addEventListener('change',async event=>{
+    const enabled=Boolean(event.target.checked);
+    const {data,error}=await supabase.from('proofport_notification_preferences').upsert({
+      workspace_id:workspaceId,user_id:user.id,in_app_enabled:enabled,updated_at:new Date().toISOString()
+    },{onConflict:'workspace_id,user_id'}).select('*').single();
+    if(error){event.target.checked=!enabled;toast('Notification preference was not saved: '+error.message);return}
+    notificationPreference=data;
+    toast(enabled?'In-app activity alerts enabled.':'New in-app activity alerts paused for this workspace.');
+  });
+  function renderRenewalCalendar(){
+    const host=$('#renewal-calendar-grid');if(!host)return;
+    const year=renewalCalendarCursor.getFullYear(),month=renewalCalendarCursor.getMonth();
+    const calendar=buildRenewalCalendar(state.documents,year,month);
+    $('#renewal-month-label').textContent=new Intl.DateTimeFormat('en-NG',{month:'long',year:'numeric'}).format(new Date(Date.UTC(year,month,1)));
+    const weekdayLabels=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const cells=[];
+    for(let blank=0;blank<calendar.firstWeekday;blank++)cells.push('<div aria-hidden="true" style="min-height:82px;border:1px solid #eff1f5;border-radius:9px;background:#fafbfe"></div>');
+    for(let day=1;day<=calendar.daysInMonth;day++){
+      const date=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      const events=calendar.eventsByDate[date]||[];
+      const todayCell=date===today();
+      const items=events.map(event=>`<button type="button" class="btn small" title="${escapeHtml(event.name)} · ${escapeHtml(event.category)}" data-renewal-document="${escapeHtml(event.id)}" style="display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px;padding:4px 5px;font-size:9px">${escapeHtml(event.name)}</button>`).join('');
+      cells.push(`<div style="min-height:82px;min-width:0;padding:6px;border:1px solid ${todayCell?'#526dff':'#eff1f5'};border-radius:9px;background:${todayCell?'#f3f5ff':'#fff'}"><b style="font-size:10px">${day}</b>${items||'<div style="font-size:9px;color:#a0a8b7;margin-top:8px">—</div>'}</div>`);
+    }
+    host.innerHTML=weekdayLabels.map(day=>`<div style="padding:5px 2px;text-align:center;color:#6f7b91;font-size:10px;font-weight:700">${day}</div>`).join('')+cells.join('');
+    const dueCount=calendar.events.length;
+    $('#renewal-calendar-summary').textContent=dueCount?`${dueCount} document expiry date${dueCount===1?'':'s'} this month. Select a document to open it in the vault.`:'No documents have expiry dates in this month.';
+  }
+  function downloadRenewalTaskList(){
+    const tasks=buildRenewalTasks(state.documents,today(),90);
+    const csv=renewalTasksToCsv(tasks);
+    download(`proofport-renewal-tasks-${today()}.csv`,new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    toast(tasks.length?`Renewal task list downloaded · ${tasks.length} task(s).`:'Downloaded an empty renewal task template; no expired or next-90-day expiries are recorded.');
   }
   async function updateNotification(notificationId,changes){
     const {data,error}=await supabase.from('proofport_notifications').update(changes)

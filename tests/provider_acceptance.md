@@ -78,3 +78,66 @@ The browser onboarding suite uses mocked Supabase APIs; it is not a substitute f
 - [ ] Print an issued Vendor Passport and confirm the printout uses its stored snapshot, shows its unique Passport number and status at export time, and is marked supplier-generated.
 - [ ] Revoke a Passport and confirm the next printout clearly shows REVOKED. Previously printed or downloaded copies cannot be recalled.
 - [ ] Confirm only owner/admin roles can run the destructive clear-workspace control.
+
+
+## Opt-in workspace notification email acceptance
+
+- [ ] Verify the sender domain in Resend and set `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` in Supabase Edge Function Secrets.
+- [ ] Configure Supabase Auth SMTP and allowed redirect URLs for registration, password recovery and member invitations.
+- [ ] Deploy `proofport-email-delivery` only after the sender configuration is confirmed; it authenticates service-role invocations and reads only queued notification metadata.
+- [ ] Configure a protected scheduler invocation using a service-role secret stored in Supabase Vault. Do not put the service key in Git, Vercel public variables or browser code.
+- [ ] Create two synthetic workspace members: one with in-app only, one with email only. Confirm the first gets only the in-app item and the second receives one email delivery job.
+- [ ] Confirm successful Resend response persists provider message ID and sent state; repeat the same worker call and confirm no second message is sent for the same queue item.
+- [ ] Simulate rate-limit/5xx/timeouts and verify bounded retries, expired lease recovery and terminal failure state. Replay only with the operator-only RPC.
+- [ ] Test disabled email preference suppresses queued sends and that a user can opt out again.
+- [ ] Test delivery only to the current account email and ensure notification messages contain no document contents or private signed URLs.
+- [ ] Verify Resend delivered/bounced/complained webhooks before claiming final delivered status. The current worker records provider acceptance, not mailbox delivery.
+
+No actual Resend email has been sent from the current build. The queue schema and rollback tests are implemented and applied; the Edge Function and scheduler remain external-configuration/release tasks.
+
+
+### Resend idempotency expiry safeguard
+
+- [ ] Confirm the worker sends a stable per-delivery `Idempotency-Key` to Resend and persists the last provider-attempt timestamp before each send.
+- [ ] Confirm ambiguous sends can be retried only within a 23-hour safety window, shorter than Resend's documented 24-hour idempotency-key retention.
+- [ ] Confirm stale uncertain sends are moved to terminal operator review instead of being automatically resent or manually replayed after the idempotency window.
+
+
+### Final send-boundary checks
+
+- [ ] Change the email preference to off after a queue item is claimed but before the provider call; confirm the final database gate changes the job to `suppressed` and sends nothing.
+- [ ] Change the account email after claim; confirm the worker uses the current profile email returned by the final gate rather than the stale address from its claim snapshot.
+- [ ] Confirm the sender attempt timestamp is written before the provider call. Any ambiguous request older than 23 hours must move to operator review and cannot be automatically resent or manually replayed.
+
+The database regression for these controls passed using synthetic rows and rollback. External email delivery remains unconfigured.
+
+
+## Public Help Centre acceptance
+
+- [ ] Check the public FAQ accurately describes document matching, Passport status, consultant access, file restrictions, notifications, AI scope and payment status.
+- [ ] Confirm Plans says no published price or live charge is enabled before plan activation.
+- [ ] Confirm signed-in Help & Support shortcuts open the profile/settings, evidence vault, buyer checklists and Vendor Passport pages.
+- [ ] Publish a real operator identity, reviewed Privacy Policy/Terms, and staffed support contact before commercial launch. The current app intentionally does not invent these details; a support mailbox and formal response process remain unconfigured.
+
+
+### Configurable expiry windows
+
+- [ ] In one workspace, configure one member for 14 days and expiry day and another for 30 days only.
+- [ ] Create synthetic documents whose expiry dates trigger each window and run the expiry worker.
+- [ ] Confirm each member receives only the alerts they selected and that an empty array disables that member's expiry alerts.
+- [ ] Confirm existing users retain [30, 7, 0] defaults and can change settings from Notifications.
+- [ ] Confirm repeated worker runs do not create duplicate reminders for the same member/document/window/expiry date.
+
+The rollback database regression for per-member windows passed; actual scheduled production notification delivery still requires the worker configuration described above.
+
+
+### CSV import acceptance
+
+- [ ] Import a synthetic CSV with quoted commas, embedded line breaks and doubled quote characters.
+- [ ] Confirm a valid record is imported and malformed date/amount/type rows are skipped with an accurate count.
+- [ ] Confirm same-reference and same-content suspected duplicates are flagged for confirmation.
+- [ ] Confirm a different workspace currency is rejected rather than silently converted.
+- [ ] Confirm spreadsheet formula prefixes are neutralised in exported files.
+- [ ] Confirm over-5 MB files and over-20,000-row input are rejected.
+
+The shared parser, normaliser, fingerprint and safe CSV exporter helpers have automated unit tests in the one-command CI suite. Real workspace CSV import still needs acceptance in a fresh Preview.

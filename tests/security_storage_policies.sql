@@ -51,5 +51,31 @@ select jsonb_build_object(
   'authenticated_cannot_read_webhook_payload_ledger', not has_table_privilege('authenticated','public.proofport_webhook_events','SELECT'),
   'only_service_role_can_finalize_payments', has_function_privilege('service_role','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
     and not has_function_privilege('authenticated','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
-    and not has_function_privilege('anon','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_finalize_paystack_payment(text,text,text,text,bigint,text,text,text)','EXECUTE'),
+  'only_service_role_can_record_webhook_events', has_function_privilege('service_role','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_record_paystack_webhook_event(text,text,text)','EXECUTE'),
+  'only_service_role_can_mark_webhook_retry', has_function_privilege('service_role','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_mark_paystack_webhook_retry(text,text,integer)','EXECUTE'),
+  'email_delivery_rls_enabled', (select relrowsecurity from pg_class where oid='public.proofport_notification_deliveries'::regclass),
+  'email_delivery_explicit_client_deny_policy', exists (
+    select 1 from pg_policies where schemaname='public' and tablename='proofport_notification_deliveries'
+      and policyname='proofport_notification_deliveries_deny_clients' and cmd='ALL'
+      and qual='false' and with_check='false'
+  ),
+  'authenticated_cannot_read_or_write_email_queue', not has_table_privilege('authenticated','public.proofport_notification_deliveries','SELECT')
+    and not has_table_privilege('authenticated','public.proofport_notification_deliveries','INSERT')
+    and not has_table_privilege('authenticated','public.proofport_notification_deliveries','UPDATE')
+    and not has_table_privilege('authenticated','public.proofport_notification_deliveries','DELETE'),
+  'only_service_role_can_claim_email_queue', has_function_privilege('service_role','public.proofport_claim_notification_email_deliveries(integer,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_claim_notification_email_deliveries(integer,integer)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_claim_notification_email_deliveries(integer,integer)','EXECUTE'),
+  'only_service_role_can_mark_email_sent', has_function_privilege('service_role','public.proofport_mark_notification_email_sent(uuid,text)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_mark_notification_email_sent(uuid,text)','EXECUTE'),
+  'only_service_role_can_retry_email', has_function_privilege('service_role','public.proofport_mark_notification_email_retry(uuid,text,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_mark_notification_email_retry(uuid,text,integer)','EXECUTE'),
+  'only_service_role_can_begin_email_attempt', has_function_privilege('service_role','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_begin_notification_email_attempt(uuid)','EXECUTE')
 ) as proofport_security_storage_checks;

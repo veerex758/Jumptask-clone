@@ -1,3 +1,5 @@
+import { evaluateChecklistCompletion, normalizeChecklistCompletionRules } from './checklist-rules.js';
+
 const ACCEPTED_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
@@ -201,6 +203,19 @@ export function calculateReadiness(profile = {}, documents = [], checklists = []
     unknownExpiry,
     checklistGaps,
     optionalChecklistGaps,
+    checklistCompletions: checklists.map((checklist) => {
+      const rules = normalizeChecklistCompletionRules(checklist.completionRules || {});
+      return {
+        buyer: checklist.buyer || '', opportunity: checklist.opportunity || '',
+        ...evaluateChecklistCompletion(checklist.requirements || [], rules, (requirement) => {
+          if (requirement.manualOverrideStatus) return requirement.manualOverrideStatus;
+          const doc = documents.find((item) => item.id === requirement.documentId);
+          if (!doc) return 'Missing';
+          const expiry = getExpiryInfo(doc, todayISO).key;
+          return expiry === 'expired' ? 'Expired' : expiry === 'warn' ? 'Expiring soon' : expiry === 'unknown' ? 'Insufficient information' : 'Needs manual review';
+        }),
+      };
+    }),
     mandatoryChecklistCount: mandatoryChecklistRows.length,
     optionalChecklistCount: optionalChecklistRows.length,
     actions,

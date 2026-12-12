@@ -41,7 +41,7 @@ I'm not selling anything during this test and I don't need you to send confident
 
 ## Supervised cloud pilot test
 
-Create an account with the configured preview URL and use only synthetic or redacted files. The cloud foundation has authentication, workspace-scoped database access and a private Storage bucket, but malware scanning, independent security review, self-service restore and operational recovery drills are not yet complete. Do not upload highly sensitive business or identity documents.
+Create an account with the configured preview URL and use only synthetic or redacted files. The cloud foundation has authentication, workspace-scoped database access, private Storage, full ZIP workspace backup and owner/admin restore. Backup restore includes current document originals but not older version history and is not a full database disaster-recovery snapshot. Malware scanning, independent security review and operational recovery drills are not yet complete. Do not upload highly sensitive business or identity documents.
 
 1. Ask the vendor to create an account and confirm the email address if prompted.
 2. Ask them to create their supplier profile.

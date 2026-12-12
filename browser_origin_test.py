@@ -69,6 +69,10 @@ try:
                 page.on("response", lambda response: bad_responses.append(f"{response.status} {response.url}") if response.status >= 400 else None)
                 page.goto(BASE_URL, wait_until="networkidle", timeout=30000)
                 page.locator("#marketing-site").wait_for(state="visible")
+                assert page.locator("#public-faq details").count() >= 8
+                assert page.locator("#public-plans").get_by_text("No live charges enabled").is_visible()
+                assert page.locator("#page-help").count() == 1
+                assert page.locator(".nav button[data-page='help']").count() == 1
                 assert page.locator(".app").evaluate("element => element.hidden")
                 assert page.locator("#auth-screen").evaluate("element => element.hidden")
                 page.locator("#marketing-start").click()

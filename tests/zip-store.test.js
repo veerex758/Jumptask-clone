@@ -67,3 +67,12 @@ test('ZIP reader rejects corrupt, unsafe and unsupported archives', async () => 
   await assert.rejects(() => readZipStore(new Uint8Array([1, 2, 3])), /ZIP/i);
   await assert.rejects(() => readZipStore(archive, { maxBytes: 2 }), /size|limit/i);
 });
+
+test('ZIP store supports 1,000 documents plus the backup manifest', async () => {
+  const files = Array.from({ length: 1001 }, (_, index) => ({ name: index === 0 ? 'backup.json' : `documents/${index}/file.pdf`, data: new Uint8Array([index % 256]) }));
+  const archive = createZipStore(files);
+  const entries = await readZipStore(archive, { maxEntries: 1001 });
+  assert.equal(entries.length, 1001);
+  assert.equal(entries[0].name, 'backup.json');
+  assert.throws(() => createZipStore([...files, { name: 'too-many.txt', data: 'x' }]), /1001 files/);
+});

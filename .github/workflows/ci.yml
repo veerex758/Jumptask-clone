@@ -16,24 +16,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+          cache: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
-      - name: Syntax and domain tests
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+      - name: Type-check every ProofPort Edge Function
         run: |
-          npm run check
-          npm run test:unit
-      - name: Build production assets (not deployed)
-        run: npm run build
+          deno check --no-lock supabase/functions/paystack-initialize/index.ts
+          deno check --no-lock supabase/functions/paystack-webhook/index.ts
+          deno check --no-lock supabase/functions/paystack-webhook-recovery/index.ts
+          deno check --no-lock supabase/functions/proofport-email-delivery/index.ts
+          deno check --no-lock supabase/functions/procurement-assistant/index.ts
+          deno check --no-lock supabase/functions/proofport-manage-members/index.ts
       - name: Install Playwright browser
         run: |
           python -m pip install -r requirements-dev.txt
           python -m playwright install --with-deps chromium
-      - name: Run browser shell smoke tests
-        run: npm run test:smoke
-      - name: Run real HTTP-origin app smoke test
-        run: npm run test:origin
-      - name: Run mocked signup-to-first-business onboarding journey
-        run: npm run test:onboarding
+      - name: Run the complete ProofPort automated test suite
+        run: npm run test:all

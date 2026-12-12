@@ -30,12 +30,12 @@ function validRole(value: unknown): value is "admin" | "member" | "viewer" {
   return value === "admin" || value === "member" || value === "viewer";
 }
 
-async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email: string) {
+async function findAuthUserByEmail(admin: any, email: string) {
   for (let page = 1; page <= 20; page += 1) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error("Could not check whether this email already has an account.");
     const users = data.users || [];
-    const match = users.find((item) => String(item.email || "").toLowerCase() === email);
+    const match = users.find((item: { email?: string | null }) => String(item.email || "").toLowerCase() === email);
     if (match) return match;
     if (users.length < 1000) return null;
   }
@@ -110,7 +110,7 @@ Deno.serve(async (request: Request) => {
 
     let target;
     try { target = await findAuthUserByEmail(admin, email); }
-    catch (error) { return json({ error: error.message }, 503); }
+    catch (error) { return json({ error: error instanceof Error ? error.message : "Could not check the existing ProofPort account directory." }, 503); }
     let invitationSent = false;
     if (!target) {
       const redirectTo = Deno.env.get("PROOFPORT_INVITE_REDIRECT_URL");
