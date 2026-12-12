@@ -39,14 +39,25 @@ The Supabase project must first have the migrations in `supabase/migrations/` ap
 ## Checks
 
 ```bash
+npm run test:all
+
+# Or run an individual check while developing:
 npm run check
 npm run test:unit
 npm run build
 npm run test:smoke
 npm run test:origin
+npm run test:onboarding
 ```
 
 `npm run test:smoke` checks the source UI shell at desktop and mobile sizes. `npm run test:origin` starts Vite and tests the actual application module graph over HTTP in Chromium, but uses no real credentials; real Auth, Storage and cross-account workflow E2E still require a secured test account/environment. Do not treat its result as production browser verification.
+
+
+### One-command automated acceptance
+
+Run `npm run test:all` (also the default `npm test`) to execute the complete local automated sequence: JavaScript syntax checks, all Node unit tests, production build, desktop/mobile shell smoke tests, the Vite HTTP-origin browser test, and the mocked signup-to-first-business browser journey. GitHub Actions additionally performs `npm audit --audit-level=high` and Deno type-checks all four deployed ProofPort Edge Function entrypoints.
+
+This is the one-command **automated** acceptance suite. It deliberately does not charge a card, send real email, create a real customer, call the Groq/Paystack providers, mutate live workspace data, or claim that a mock is a live integration. SQL regression scripts in `tests/*.sql` are rollback-only database integration tests and must be run against the designated ProofPort project after reviewing their transaction boundaries; external provider and real-device checks are listed in `tests/provider_acceptance.md`.
 
 ## Configurable checklist completion
 
