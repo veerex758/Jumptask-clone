@@ -200,3 +200,8 @@ The landing page now includes a public FAQ and Plans section describing current 
 ## Configurable expiry alert windows (12 December 2026)
 
 New migrations `20261212106000_proofport_configurable_expiry_alert_windows` and `20261212107000_proofport_expiry_worker_projection_fix` add per-member alert windows and the corrected dynamic expiry-job projection. The notification page offers 90/60/30/14/7/3/1 days before expiry and the expiry day; up to eight unique windows between 0 and 365 days are supported. Empty selection disables expiry reminders. Existing preferences default to the previous [30,7,0] schedule. The worker generates jobs for the union of member selections and sends each notification only to members who chose that window. New rollback SQL regression `tests/proofport_expiry_alert_preferences.sql` passed using two synthetic members in one workspace with different windows; it verified that neither member receives an alert outside their selection. Lifecycle, activity notifications, email queue and Storage/security regressions were rerun successfully after the change.
+
+
+## CSV import/export unit coverage (12 December 2026)
+
+Refactored the app's CSV parser, date normaliser, duplicate fingerprint and safe exporter cell encoding into `src/csv-import.js`, and added `tests/csv-import.test.js`. The one-command unit suite now directly exercises the same functions called by the app. Tests cover quoting/commas/multiline/doubled quotes, unmatched quotes, blank lines, 20,000-row limit, strict ISO and DD/MM/YYYY validation, duplicate matching across reference/non-reference records, and spreadsheet formula neutralisation. The full CI workflow is running on the commit containing this change; report its result separately when available.
