@@ -6,11 +6,13 @@ function isValidDateISO(value) {
 
 export function parseCSV(text) {
   if (typeof text !== "string") throw new TypeError("CSV input must be text");
+  // Excel commonly prefixes UTF-8 CSV exports with a BOM; remove it before header parsing.
+  const source = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
   const rows = [];
   let row = [], value = "", quoted = false;
 
-  for (let i = 0; i < text.length; i += 1) {
-    const character = text[i], next = text[i + 1];
+  for (let i = 0; i < source.length; i += 1) {
+    const character = source[i], next = source[i + 1];
     if (character === '"' && quoted && next === '"') {
       value += '"';
       i += 1;
