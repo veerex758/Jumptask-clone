@@ -160,6 +160,8 @@ begin
       'retry_exhaustion_dead_lettered',true,
       'manual_replay_count',1,
       'replayed_first_attempt',1,
+      'stale_provider_attempt_blocked',true,
+      'stale_manual_replay_blocked',true,
       'final_state',v_status
     )::text,true);
 end;
