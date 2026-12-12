@@ -2,6 +2,9 @@
 -- Does not send email, modify external provider settings or activate a scheduler.
 begin;
 
+alter table public.proofport_notifications
+  add column if not exists in_app_enabled boolean not null default true;
+
 create table if not exists public.proofport_notification_deliveries (
   id uuid primary key default gen_random_uuid(),
   notification_id uuid not null references public.proofport_notifications(id) on delete cascade,
@@ -313,10 +316,10 @@ begin
 
   insert into public.proofport_notifications(
     workspace_id,user_id,document_id,notification_type,expiry_date,title,message,
-    entity_type,entity_id,metadata,event_key
+    entity_type,entity_id,metadata,event_key,in_app_enabled
   )
   select v_workspace_id,wm.user_id,v_document_id,v_event_type,null,v_title,v_message,
-    v_entity_type,v_entity_id,v_metadata,v_event_key
+    v_entity_type,v_entity_id,v_metadata,v_event_key,coalesce(pref.in_app_enabled,true)
   from public.workspace_members wm
   left join public.proofport_notification_preferences pref
     on pref.workspace_id=wm.workspace_id and pref.user_id=wm.user_id
@@ -372,7 +375,7 @@ begin
         set status='processed',processed_at=now(),last_error=null where id=v_job.id;
       else
         insert into public.proofport_notifications(
-          workspace_id,user_id,document_id,notification_type,expiry_date,title,message
+          workspace_id,user_id,document_id,notification_type,expiry_date,title,message,in_app_enabled
         )
         select v_job.workspace_id,wm.user_id,v_job.document_id,v_job.notification_type,v_job.expiry_date,
           case v_job.notification_type
@@ -382,7 +385,8 @@ begin
           d.name || case v_job.notification_type
             when 'expired' then ' expired on ' || to_char(v_job.expiry_date,'DD Mon YYYY') || '. Review and replace the file if needed.'
             when 'expires_in_7_days' then ' expires on ' || to_char(v_job.expiry_date,'DD Mon YYYY') || '. Renewal is due soon.'
-            else ' expires on ' || to_char(v_job.expiry_date,'DD Mon YYYY') || '. Plan the renewal and update the evidence vault.' end
+            else ' expires on ' || to_char(v_job.expiry_date,'DD Mon YYYY') || '. Plan the renewal and update the evidence vault.' end,
+          coalesce(pref.in_app_enabled,true)
         from public.workspace_members wm
         join public.documents d on d.workspace_id=wm.workspace_id and d.id=v_job.document_id
         left join public.proofport_notification_preferences pref
