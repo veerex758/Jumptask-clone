@@ -88,6 +88,15 @@ Deno.serve(async (request: Request) => {
       continue;
     }
 
+    const { data: permit, error: permitError } = await admin.rpc("proofport_begin_notification_email_attempt", {
+      p_delivery_id: deliveryId,
+    });
+    if (permitError || !permit?.allowed) {
+      if (permit?.status === "failed") summary.deadLettered += 1;
+      else summary.retried += 1;
+      continue;
+    }
+
     try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
