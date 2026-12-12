@@ -58,7 +58,7 @@ test("fingerprints distinguish records without references by party, description 
 
 test("CSV export quotes cells and neutralises spreadsheet formula prefixes", () => {
   assert.equal(csvCell('Buyer "North"'), '"Buyer ""North"""');
-  assert.equal(csvCell("=HYPERLINK(\"https://bad.example\")"), '"'=HYPERLINK(""https://bad.example"")"');
-  assert.equal(csvCell("   +SUM(1,2)"), '"'   +SUM(1,2)"');
+  assert.equal(csvCell("=HYPERLINK(\"https://bad.example\")"), "\"'=HYPERLINK(\"\"https://bad.example\"")\"");
+  assert.equal(csvCell("   +SUM(1,2)"), "\"'   +SUM(1,2)\"");
   assert.equal(csvCell(null), '""');
 });
