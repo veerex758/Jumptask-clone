@@ -169,3 +169,8 @@ Additive ProofPort migrations applied:
 The latest Preview URL is `https://jumptask-clone-9way3157m-victor-35bc.vercel.app/`, deployment is Ready at the branch head, and HTTP status is 200. This is not a Production deployment.
 
 The email/Paystack worker source is present and type-checked but not deployed. No ProofPort Vault secrets exist, `pg_net` is not enabled, the plan catalogue remains inactive/unpriced, and no real Resend, Groq or Paystack requests have been made. Current release decision stays **NO-GO** until external provider configuration, live real-account acceptance, malware scanning, legal/support, independent review, operations and owner approvals are completed.
+
+
+### Resend retry safety-window control (12 December 2026)
+
+Migration `20261212103000_proofport_email_idempotency_window` adds `last_provider_attempt_at` and a service-role-only pre-send gate. The Resend worker records every provider attempt before sending. If the last uncertain attempt is older than 23 hours, the queue entry is moved to failed/operator-review and neither automatic retry nor manual replay is permitted. This keeps the retry path inside Resend's published 24-hour idempotency-key retention window. The SQL regression now tests both a permitted retry inside the window and refusal to resend/replay after 24 hours. Migration dry-run, application and rollback-only regression passed. Resend itself has not been configured or called.
