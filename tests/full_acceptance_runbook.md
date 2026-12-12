@@ -19,11 +19,11 @@ The command fails immediately if any of these fail:
 - Vite HTTP-origin navigation and signup/sign-in mode checks.
 - Mocked signup-to-first-business browser journey, including profile persistence, synthetic private-file upload, workspace membership actions, Vendor Passport issue/revoke, buyer checklist mapping/review, submission pack export, ZIP backup/restore, and password recovery UX.
 
-GitHub Actions also runs the dependency vulnerability audit and Deno type-checks all ProofPort Edge Functions.
+GitHub Actions also runs `npm audit --audit-level=high` and Deno type-checks all six ProofPort Edge Function entrypoints, including the Paystack recovery and Resend delivery workers.
 
 ## 2. Database and tenant-isolation suite
 
-The SQL scripts in `tests/*.sql` are rollback-only integration tests. Run them only after confirming each script is wrapped in a transaction ending in `ROLLBACK`; never replace the rollback with a commit. They use synthetic users and records. They cover signup provisioning, tenant/RLS isolation, private Storage policy checks, workspace membership, document lifecycle, Passport revocation, checklist rules, document hash uniqueness, requirement review history, AI quota, webhook receipt idempotency/retry, payment finalisation and notification preferences.
+The SQL scripts in `tests/*.sql` are rollback-only integration tests. Run them only after confirming each script is wrapped in a transaction ending in `ROLLBACK`; never replace the rollback with a commit. They use synthetic users and records. They cover signup provisioning, tenant/RLS isolation, private Storage policy checks, workspace membership, document lifecycle, Passport revocation, checklist rules, document hash uniqueness, requirement review history, AI quota, webhook receipt idempotency/retry, Paystack lease/recovery and dead-letter replay, payment finalisation, in-app notification preferences, and opt-in email queue leases/retry/dead-letter/replay. The email queue test uses a synthetic address and never sends an email.
 
 The SQL suite must run against the ProofPort project reference `cszkhqmdfvhvyxfqpcyv` only. Do not modify `commerce_*` tables. Do not reset, truncate, delete existing records or apply destructive schema changes.
 
@@ -35,7 +35,7 @@ Do not use a customer’s real sensitive documents. No live payment may be made 
 
 ## 4. External-provider acceptance
 
-Complete the provider checklist in `tests/provider_acceptance.md`. Real Auth email requires verified sender DNS, Resend/Supabase SMTP and redirect allow-list. AI requires `GROQ_API_KEY`. Paystack requires test credentials, webhook secret and an owner-approved test amount. These must be configured directly in the provider/Supabase dashboard, never committed or shared in Git.
+Complete the provider checklist in `tests/provider_acceptance.md`. Real Auth email requires verified sender DNS, Resend/Supabase SMTP and redirect allow-list. Opt-in workspace notification emails additionally require `RESEND_API_KEY`, `PROOFPORT_EMAIL_FROM`, the deployed `proofport-email-delivery` function and a securely scheduled invocation. The source is implemented, but no real message has been sent and the worker is not deployed/scheduled. AI requires `GROQ_API_KEY`. Paystack requires test credentials, webhook secret and an owner-approved test amount. These must be configured directly in the provider/Supabase dashboard, never committed or shared in Git.
 
 Malware scanning requires an approved scanner and documented data-processing path before files are transmitted to a third party. Real-device Android acceptance and independent security/privacy review remain separate sign-off gates.
 
