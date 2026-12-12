@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [[ -z "${PROOFPORT_DATABASE_URL:-}" ]]; then
   echo "PROOFPORT_DATABASE_URL is required for the ProofPort SQL regression suite." >&2
-  echo "Set it to the direct database connection URL for the designated ProofPort Supabase project." >&2
+  echo "Use the connection URL printed by the local Supabase stack." >&2
   exit 2
 fi
 
@@ -12,9 +12,25 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 2
 fi
 
-# Do not echo the connection URL. The SQL file contains 20 ordered regression
-# sections. Mutating tests have their own BEGIN/ROLLBACK; read-only checks
-# inspect schema, grants, RLS, indexes and Storage policies.
+# Guard against accidentally running synthetic write tests against any hosted
+# database. Only loopback connections from the local Supabase/Postgres stack
+# are permitted. Never print the connection URL (it contains credentials).
+if ! db_host="$(node -e 'process.stdout.write(new URL(process.env.PROOFPORT_DATABASE_URL).hostname)')"; then
+  echo "PROOFPORT_DATABASE_URL is not a valid PostgreSQL URL." >&2
+  exit 2
+fi
+
+case "$db_host" in
+  localhost|127.0.0.1|::1|\[::1\]) ;;
+  *)
+    echo "Refusing to run ProofPort SQL regressions against a non-local database host." >&2
+    exit 2
+    ;;
+esac
+
+# The SQL file contains 21 ordered regression sections. Mutating tests use
+# synthetic fixtures and their own BEGIN/ROLLBACK; read-only checks inspect
+# schema, grants, RLS, indexes and Storage policies.
 psql --no-psqlrc --set ON_ERROR_STOP=1 \
   --file "$(dirname "$0")/proofport_full_regression.sql" \
   "$PROOFPORT_DATABASE_URL"
