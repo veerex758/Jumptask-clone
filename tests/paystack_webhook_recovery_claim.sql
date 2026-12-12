@@ -68,15 +68,15 @@ begin
 
   v_replay := public.proofport_replay_failed_paystack_webhook(v_hash);
   if v_replay->>'status' <> 'retry'
-     or (v_replay->>'attempt_count')::integer <> 0
+     or (v_replay->>'attempt_count')::integer <> 1
      or (v_replay->>'manual_replay_count')::integer <> 1 then
     raise exception 'Service-role manual replay did not reset bounded retry state: %',v_replay;
   end if;
 
   select * into v_claim
   from public.proofport_claim_paystack_webhook_events(v_hash,1,180,true);
-  if not found or v_claim.attempt_count <> 1 then
-    raise exception 'Replayed dead-letter event could not be claimed again';
+  if not found or v_claim.attempt_count <> 2 then
+    raise exception 'Replayed dead-letter event could not be claimed again at the next bounded attempt';
   end if;
 
   select jsonb_build_object(
