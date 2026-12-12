@@ -31,6 +31,7 @@ jobs:
         run: |
           deno check --no-lock supabase/functions/paystack-initialize/index.ts
           deno check --no-lock supabase/functions/paystack-webhook/index.ts
+          deno check --no-lock supabase/functions/paystack-webhook-recovery/index.ts
           deno check --no-lock supabase/functions/procurement-assistant/index.ts
           deno check --no-lock supabase/functions/proofport-manage-members/index.ts
       - name: Install Playwright browser
