@@ -33,6 +33,13 @@ window.startProofPortApp = async (supabase, user) => {
   let renewalCalendarCursor=new Date();
   let passports=[];
   let teamMembers=[];
+  let assistantConversations=[];
+  let assistantMessages=[];
+  let assistantActiveConversationId=null;
+  let assistantHasOlderMessages=false;
+  let assistantOldestMessageAt=null;
+  let assistantBusy=false;
+
   const BUCKET='proofport-documents';
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
 
@@ -217,11 +224,202 @@ window.startProofPortApp = async (supabase, user) => {
   const fmtDate=d=>d?new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'}).format(new Date(d+'T00:00:00')):'—';
   const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
+  function assistantMessageDate(value){
+    if(!value)return '';
+    const date=new Date(value);
+    return Number.isNaN(date.getTime())?'':date.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  }
+  function renderAssistantHistory(){
+    const host=$('#assistant-history-list');
+    if(!host)return;
+    host.replaceChildren();
+    if(!assistantConversations.length){
+      const empty=document.createElement('div');
+      empty.className='assistant-history-empty';
+      empty.textContent='Your saved conversations will appear here.';
+      host.append(empty);
+      return;
+    }
+    for(const conversation of assistantConversations){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='assistant-history-item'+(conversation.id===assistantActiveConversationId?' active':'');
+      button.setAttribute('aria-current',conversation.id===assistantActiveConversationId?'true':'false');
+      const title=document.createElement('span');
+      title.className='assistant-history-title';
+      title.textContent=conversation.title||'New conversation';
+      const date=document.createElement('small');
+      date.textContent=assistantMessageDate(conversation.updated_at||conversation.created_at);
+      button.append(title,date);
+      button.addEventListener('click',()=>openAssistantConversation(conversation.id).catch(error=>toast('Could not open conversation: '+error.message)));
+      host.append(button);
+    }
+  }
+  function renderAssistantMessages(){
+    const host=$('#assistant-messages');
+    if(!host)return;
+    host.replaceChildren();
+    if(!assistantMessages.length){
+      const empty=document.createElement('div');
+      empty.className='assistant-chat-empty';
+      const title=document.createElement('strong');
+      title.textContent='What are we working on today?';
+      const hint=document.createElement('p');
+      hint.textContent='Ask a question, prepare a procurement document, review missing evidence, or continue a previous task. Your conversation is saved automatically.';
+      empty.append(title,hint);
+      host.append(empty);
+    }else{
+      for(const message of assistantMessages){
+        const article=document.createElement('article');
+        article.className='assistant-message '+(message.role==='user'?'user':'assistant');
+        const header=document.createElement('div');
+        header.className='assistant-message-label';
+        header.textContent=message.role==='user'?'You':'ProofPort assistant';
+        const body=document.createElement('div');
+        body.className='assistant-message-content';
+        body.textContent=message.content||'';
+        article.append(header,body);
+        host.append(article);
+      }
+    }
+    const selected=assistantConversations.find(item=>item.id===assistantActiveConversationId);
+    const title=$('#assistant-chat-title');
+    if(title)title.textContent=selected?.title||'New conversation';
+    const older=$('#assistant-load-older');
+    if(older)older.hidden=!assistantHasOlderMessages;
+    host.scrollTop=host.scrollHeight;
+  }
+  async function refreshAssistantConversations(){
+    const {data,error}=await supabase.from('proofport_ai_conversations')
+      .select('id,title,created_at,updated_at,last_message_at')
+      .eq('workspace_id',workspaceId)
+      .eq('created_by',user.id)
+      .order('updated_at',{ascending:false})
+      .limit(50);
+    if(error)throw new Error(error.message);
+    assistantConversations=data||[];
+    renderAssistantHistory();
+  }
+  async function openAssistantConversation(conversationId){
+    const selected=assistantConversations.find(item=>item.id===conversationId);
+    if(!selected)throw new Error('This conversation is no longer available in the current workspace.');
+    assistantActiveConversationId=conversationId;
+    const {data,error}=await supabase.from('proofport_ai_messages')
+      .select('id,role,content,created_at')
+      .eq('workspace_id',workspaceId)
+      .eq('conversation_id',conversationId)
+      .order('created_at',{ascending:false})
+      .limit(100);
+    if(error)throw new Error(error.message);
+    assistantMessages=(data||[]).reverse();
+    assistantHasOlderMessages=(data||[]).length===100;
+    assistantOldestMessageAt=assistantMessages[0]?.created_at||null;
+    renderAssistantHistory();
+    renderAssistantMessages();
+    const mode=$('#assistant-mode');
+    if(mode)mode.textContent='Saved conversation · ready to continue';
+  }
+  async function loadOlderAssistantMessages(){
+    if(!assistantActiveConversationId||!assistantHasOlderMessages||!assistantOldestMessageAt)return;
+    const button=$('#assistant-load-older');
+    if(button)button.disabled=true;
+    try{
+      const {data,error}=await supabase.from('proofport_ai_messages')
+        .select('id,role,content,created_at')
+        .eq('workspace_id',workspaceId)
+        .eq('conversation_id',assistantActiveConversationId)
+        .lt('created_at',assistantOldestMessageAt)
+        .order('created_at',{ascending:false})
+        .limit(100);
+      if(error)throw error;
+      const older=(data||[]).reverse();
+      assistantMessages=[...older,...assistantMessages];
+      assistantHasOlderMessages=(data||[]).length===100;
+      assistantOldestMessageAt=assistantMessages[0]?.created_at||null;
+      renderAssistantMessages();
+    }catch(error){
+      toast('Earlier messages could not be loaded: '+error.message);
+    }finally{
+      if(button)button.disabled=false;
+    }
+  }
+  function startNewAssistantConversation(){
+    assistantActiveConversationId=null;
+    assistantMessages=[];
+    assistantHasOlderMessages=false;
+    assistantOldestMessageAt=null;
+    renderAssistantHistory();
+    renderAssistantMessages();
+    const mode=$('#assistant-mode');
+    if(mode)mode.textContent='New conversation · messages save when you send';
+    $('#assistant-question')?.focus();
+  }
+  async function sendAssistantMessage(event){
+    event.preventDefault();
+    if(assistantBusy)return;
+    const question=$('#assistant-question').value.trim();
+    if(question.length<3){toast('Write at least 3 characters before sending.');return}
+    if(question.length>8000){toast('A message can contain up to 8,000 characters.');return}
+    const submit=$('#assistant-submit');
+    const mode=$('#assistant-mode');
+    const previousConversationId=assistantActiveConversationId;
+    const pendingId='pending-'+Date.now();
+    assistantMessages.push({id:pendingId,role:'user',content:question});
+    $('#assistant-question').value='';
+    renderAssistantMessages();
+    assistantBusy=true;
+    submit.disabled=true;
+    submit.textContent='Sending…';
+    if(mode)mode.textContent='Saving message and continuing your conversation…';
+    try{
+      const {data,error}=await supabase.functions.invoke('procurement-assistant',{
+        body:{workspaceId,question,conversationId:assistantActiveConversationId}
+      });
+      if(error){
+        let message=error.message||'The assistant could not complete your request.';
+        try{
+          const response=error.context?.clone?.();
+          if(response){
+            const details=await response.json();
+            if(details?.conversationId)assistantActiveConversationId=details.conversationId;
+            if(details?.error)message=details.error;
+          }
+        }catch{}
+        throw new Error(message);
+      }
+      if(!data?.answer||!data?.conversationId)throw new Error(data?.error||'The assistant returned an incomplete response.');
+      assistantActiveConversationId=data.conversationId;
+      await refreshAssistantConversations();
+      await openAssistantConversation(data.conversationId);
+      if(mode)mode.textContent='Saved conversation · Groq AI · workspace metadata only';
+    }catch(error){
+      if(assistantActiveConversationId){
+        try{
+          await refreshAssistantConversations();
+          await openAssistantConversation(assistantActiveConversationId);
+        }catch{
+          assistantMessages=assistantMessages.filter(message=>message.id!==pendingId);
+          renderAssistantMessages();
+        }
+      }else{
+        assistantMessages=assistantMessages.filter(message=>message.id!==pendingId);
+        renderAssistantMessages();
+      }
+      if(mode)mode.textContent='Message not completed · '+(error.message||'Please try again');
+      toast(error.message||'The assistant could not complete your request.');
+      if(!previousConversationId&&assistantActiveConversationId===null)$('#assistant-question').value=question;
+    }finally{
+      assistantBusy=false;
+      submit.disabled=false;
+      submit.textContent='Send message';
+    }
+  }
+
   function openModal(name){$('#'+name).classList.add('open')}
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   $$('.modal-backdrop').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open')}));
-  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup',help:'Help & support'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='passport')renderPassport();if(page==='notifications'){renderRenewalCalendar();refreshNotifications().catch(error=>toast(error.message));}if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
+  function go(page){$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));$$('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb-name').textContent=({overview:'Overview',records:'Activity records',vault:'Evidence vault',checklists:'Buyer checklists',passport:'Vendor Passport',assistant:'Procurement assistant',notifications:'Notifications',billing:'Plans & billing',settings:'Settings & backup',help:'Help & support'})[page]||page;window.scrollTo({top:0,behavior:'smooth'});if(page==='assistant')refreshAssistantConversations().then(()=>{if(assistantActiveConversationId&&assistantConversations.some(item=>item.id===assistantActiveConversationId))return openAssistantConversation(assistantActiveConversationId);if(assistantConversations.length)return openAssistantConversation(assistantConversations[0].id)}).catch(error=>toast('Conversation history unavailable: '+error.message));if(page==='passport')renderPassport();if(page==='notifications'){renderRenewalCalendar();refreshNotifications().catch(error=>toast(error.message));}if(page==='settings'&&['owner','admin'].includes(activeRole))refreshTeamMembers().catch(error=>toast(error.message));if(page==='billing')renderBilling()}
   $$('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));$$('[data-goto]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.goto)));
   $('#onboarding-steps')?.addEventListener('click',event=>{const button=event.target.closest('[data-goto]');if(button)go(button.dataset.goto)});
   function expiryInfo(doc){return getExpiryInfo(doc,today())}
@@ -1323,21 +1521,9 @@ window.startProofPortApp = async (supabase, user) => {
       window.location.assign(checkoutUrl.toString());
     }catch(error){toast(error.message||'Checkout could not be started.');button.disabled=false;button.textContent=previousText}
   });
-  $('#assistant-form')?.addEventListener('submit',async event=>{
-    event.preventDefault();
-    const question=$('#assistant-question').value.trim();
-    if(question.length<3){toast('Ask a question about your supplier readiness.');return}
-    const submit=$('#assistant-submit'),output=$('#assistant-output'),mode=$('#assistant-mode');
-    submit.disabled=true;output.textContent='Reviewing this supplier workspace…';mode.textContent='Checking assistant availability';
-    try{
-      const {data,error}=await supabase.functions.invoke('procurement-assistant',{body:{workspaceId,question}});
-      if(error||!data?.answer)throw error||new Error(data?.error||'Assistant response unavailable');
-      output.textContent=data.answer;mode.textContent='Groq AI assistant · workspace metadata only';
-    }catch(error){
-      output.textContent=buildAssistantResponse(question,state.profile,state.documents,state.checklists,today());
-      mode.textContent='Built-in guidance mode · Groq setup required';
-    }finally{submit.disabled=false}
-  });
+  $('#assistant-form')?.addEventListener('submit',sendAssistantMessage);
+  $('#assistant-new-chat')?.addEventListener('click',startNewAssistantConversation);
+  $('#assistant-load-older')?.addEventListener('click',loadOlderAssistantMessages);
   render();
   const returnedParams=new URLSearchParams(location.search);
   const returnedReference=returnedParams.get('reference')||returnedParams.get('trxref');
