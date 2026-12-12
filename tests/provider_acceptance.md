@@ -78,3 +78,19 @@ The browser onboarding suite uses mocked Supabase APIs; it is not a substitute f
 - [ ] Print an issued Vendor Passport and confirm the printout uses its stored snapshot, shows its unique Passport number and status at export time, and is marked supplier-generated.
 - [ ] Revoke a Passport and confirm the next printout clearly shows REVOKED. Previously printed or downloaded copies cannot be recalled.
 - [ ] Confirm only owner/admin roles can run the destructive clear-workspace control.
+
+
+## Opt-in workspace notification email acceptance
+
+- [ ] Verify the sender domain in Resend and set `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` in Supabase Edge Function Secrets.
+- [ ] Configure Supabase Auth SMTP and allowed redirect URLs for registration, password recovery and member invitations.
+- [ ] Deploy `proofport-email-delivery` only after the sender configuration is confirmed; it authenticates service-role invocations and reads only queued notification metadata.
+- [ ] Configure a protected scheduler invocation using a service-role secret stored in Supabase Vault. Do not put the service key in Git, Vercel public variables or browser code.
+- [ ] Create two synthetic workspace members: one with in-app only, one with email only. Confirm the first gets only the in-app item and the second receives one email delivery job.
+- [ ] Confirm successful Resend response persists provider message ID and sent state; repeat the same worker call and confirm no second message is sent for the same queue item.
+- [ ] Simulate rate-limit/5xx/timeouts and verify bounded retries, expired lease recovery and terminal failure state. Replay only with the operator-only RPC.
+- [ ] Test disabled email preference suppresses queued sends and that a user can opt out again.
+- [ ] Test delivery only to the current account email and ensure notification messages contain no document contents or private signed URLs.
+- [ ] Verify Resend delivered/bounced/complained webhooks before claiming final delivered status. The current worker records provider acceptance, not mailbox delivery.
+
+No actual Resend email has been sent from the current build. The queue schema and rollback tests are implemented and applied; the Edge Function and scheduler remain external-configuration/release tasks.
