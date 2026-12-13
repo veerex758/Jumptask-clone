@@ -28,7 +28,7 @@ case "$db_host" in
     ;;
 esac
 
-# The SQL file contains 21 ordered regression sections. Mutating tests use
+# The SQL file contains 22 ordered regression sections. Mutating tests use
 # synthetic fixtures and their own BEGIN/ROLLBACK; read-only checks inspect
 # schema, grants, RLS, indexes and Storage policies.
 psql --no-psqlrc --set ON_ERROR_STOP=1 \
