@@ -58,8 +58,18 @@ The Supabase project is shared at the database-project level with a separate com
 - A revoked Vendor Passport is no longer an active ProofPort record; a downloaded/printed copy cannot be recalled.
 - The full portable ZIP includes current document originals only, not earlier retained versions.
 - Full ZIP backups are limited to 1,000 documents plus the backup manifest, 20,000 activity records, 500 checklists and 50 MB total uncompressed content. Current originals are included; older document version history is not. Restore merges records/documents and replaces the business profile; test it on disposable workspaces before relying on it as disaster recovery.
-- The webhook receipt-hardening migration is applied and tested in the database, but the updated Edge Function source has not yet been deployed. Provider redelivery is the current retry mechanism; a scheduled worker and safe operator replay/reconciliation are still required.
+- The webhook receipt-hardening and recovery migrations are applied and tested in the database. The updated `paystack-webhook` Edge Function v6 is deployed and active; `paystack-webhook-recovery` v1 is also deployed and active with Supabase secret-key authentication. The recovery worker has not been scheduled or invoked, and Paystack sandbox reconciliation remains outstanding.
 - Malware scanning/content disarm and independent security review are not implemented. Use synthetic/redacted files for external pilot testing until those controls are added.
 - Leaked-password protection is disabled and cannot be enabled on the connected Supabase plan; upgrading the project plan is an owner decision.
 
 Production remains disabled. The feature branch must pass CI and complete the external security/operational release gates before public launch.
+
+## Deployment snapshot — 13 December 2026
+
+The designated ProofPort Supabase project reports all six ProofPort Edge Functions active:
+- `paystack-webhook` v6: public transport with in-handler Paystack raw-body signature verification.
+- `paystack-webhook-recovery` v1: internal worker protected with `@supabase/server` `auth: "secret"`.
+- `proofport-email-delivery` v1: internal worker protected with `@supabase/server` `auth: "secret"`.
+- Existing `paystack-initialize` v5, `procurement-assistant` v11 and `proofport-manage-members` v4 remain active with their existing authenticated configuration.
+
+The recovery and email workers are deployed but have not been scheduled or invoked. Resend/Paystack runtime credentials, sender-domain verification and a Vault-backed scheduler are not verified by this delivery. No email was sent, no payment was initiated and no real-money charge was made. Production deployment and promotion remain locked.

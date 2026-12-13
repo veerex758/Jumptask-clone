@@ -26,6 +26,7 @@ The connected Supabase project is shared at the infrastructure level with the Co
 | CI evidence | GitHub Actions run [#49109485265](https://github.com/veerex758/Jumptask-clone/actions/runs/49109485265) passed on `b663fc53f37ad4ca69d3f13cf28d30259e302a63`: npm audit (zero high-severity findings), six Edge Function Deno checks, 77 unit tests, production build, desktop/mobile shell checks, HTTP-origin checks, mocked signup/onboarding and isolated database regressions. |
 | Latest Ready Preview | [Preview](https://jumptask-clone-m5m25k56n-victor-35bc.vercel.app/) is `READY` at commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63`. Its Preview `VITE_SUPABASE_URL` was verified to match the designated ProofPort project. A real authenticated browser journey against the deployed URL has not been performed. |
 | Active Edge Functions | `paystack-webhook` v6; `paystack-webhook-recovery` v1; `proofport-email-delivery` v1; `paystack-initialize` v5; `procurement-assistant` v11; `proofport-manage-members` v4. All six report `ACTIVE`. |
+| Production | No Vercel Production deployment or promotion was performed in this work. Production release remains locked pending explicit owner authorisation; no real-money charges were made. |
 
 PRs #1, #4, #5 and #6 are merged; #2 and #3 are closed without merge. No PR is currently open. The latest engineering changes are committed directly to the designated ProofPort feature branch; this report does not authorise a Production release.
 
