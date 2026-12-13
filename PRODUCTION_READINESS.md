@@ -13,18 +13,18 @@ ProofPort has a substantial working SaaS foundation: authenticated workspaces, d
 
 It is **not ready for an unrestricted commercial launch or for sensitive customer documents**. The most important remaining gates are real Auth email delivery, malware scanning, independent security review, real backup/recovery drills, monitoring and support ownership, approved pricing and provider credentials, scheduled payment-webhook recovery, real provider configuration, and real-device/customer acceptance.
 
-The connected Supabase project is shared at the infrastructure level with the Commerce model. ProofPort changes in this delivery were restricted to ProofPort-owned checklist data/schema. No Commerce or Aivanta product code or tables were changed.
+The connected Supabase project is shared at the infrastructure level with the Commerce model. This work changed only ProofPort-owned code and database objects; the only hosted schema change here was three additive indexes on ProofPort AI-message and notification-delivery tables. No Commerce or Aivanta product code, tables or data were changed.
 
 ## Current delivery record
 
 | Item | Current state |
 |---|---|
-| Feature branch | `feature/proofport-foundation-2027-launch`; source baseline commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63` |
+| Feature branch | `feature/proofport-foundation-2027-launch`; application-code baseline commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63` (subsequent branch commits updated documentation only) |
 | Pull requests | #1, #4, #5 and #6 are merged; #2 and #3 are closed without merge. GitHub reports no open PRs. |
 | Latest branch changes | Hosted ProofPort index migration reconciliation; Supabase `@supabase/server` secret-key auth for payment/email workers; self-contained worker dependencies; explicit Deno npm configuration in CI; latest source deployments below |
 | Database | Supabase project `supabase-bistre-mirror` (`cszkhqmdfvhvyxfqpcyv`). Latest ProofPort migration `20261213121957_proofport_ai_fk_covering_indexes` is applied and matches the repository filename. |
-| CI evidence | GitHub Actions run [#49109485265](https://github.com/veerex758/Jumptask-clone/actions/runs/49109485265) passed on `b663fc53f37ad4ca69d3f13cf28d30259e302a63`: npm audit (zero high-severity findings), six Edge Function Deno checks, 77 unit tests, production build, desktop/mobile shell checks, HTTP-origin checks, mocked signup/onboarding and isolated database regressions. |
-| Latest Ready Preview | [Preview](https://jumptask-clone-m5m25k56n-victor-35bc.vercel.app/) is `READY` at commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63`. Its Preview `VITE_SUPABASE_URL` was verified to match the designated ProofPort project. A real authenticated browser journey against the deployed URL has not been performed. |
+| CI evidence | GitHub Actions run [#49110149411](https://github.com/veerex758/Jumptask-clone/actions/runs/49110149411) passed on `62ac3aca4bd9f7d2b3569ab4fa3284df9bd4a080` (the current application-code baseline is unchanged): npm audit (zero high-severity findings), six Edge Function Deno checks, 77 unit tests, production build, desktop/mobile shell checks, HTTP-origin checks, mocked signup/onboarding and isolated database regressions. |
+| Latest Ready Preview | [Stable branch Preview alias](https://jumptask-clone-git-feature-proofport-foundat-9bdfc0-victor-35bc.vercel.app/) is the Preview alias returned by Vercel for this branch; the latest inspected deployment was `READY` at commit `62ac3aca4bd9f7d2b3569ab4fa3284df9bd4a080`. Its Preview `VITE_SUPABASE_URL` was verified to match the designated ProofPort project. A real authenticated browser journey against the deployed URL has not been performed. |
 | Active Edge Functions | `paystack-webhook` v6; `paystack-webhook-recovery` v1; `proofport-email-delivery` v1; `paystack-initialize` v5; `procurement-assistant` v11; `proofport-manage-members` v4. All six report `ACTIVE`. |
 | Production | No Vercel Production deployment or promotion was performed in this work. Production release remains locked pending explicit owner authorisation; no real-money charges were made. |
 
