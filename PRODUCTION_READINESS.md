@@ -1,9 +1,11 @@
 # ProofPort production-readiness report
 
-**Assessment date:** 12 December 2026  
+**Assessment date:** 13 December 2026
 **Repository:** `veerex758/Jumptask-clone`  
-**Current work branch:** `feature/proofport-full-acceptance`  
+**Current work branch:** `feature/proofport-foundation-2027-launch`
 **Working rule:** Preview-only validation. Do not merge, promote or deploy to Production without owner authorisation.
+
+> **Status note (13 December 2026):** This report has older, time-stamped delivery notes further below. Their branch names, pull-request states, CI run IDs and Edge Function deployment statements are historical. The latest snapshot and the updated current-status tables above take precedence. The product remains **NO-GO for unrestricted commercial launch** until the external configuration, operational and owner-approval gates are satisfied.
 
 ## Executive assessment
 
@@ -17,17 +19,15 @@ The connected Supabase project is shared at the infrastructure level with the Co
 
 | Item | Current state |
 |---|---|
-| Feature branch | `feature/proofport-full-acceptance` |
-| Checklist feature PR | [PR #3](https://github.com/veerex758/Jumptask-clone/pull/3), open, draft |
-| Duplicate-detection parent PR | [PR #2](https://github.com/veerex758/Jumptask-clone/pull/2), open, draft |
-| Renewal-calendar parent PR | [PR #1](https://github.com/veerex758/Jumptask-clone/pull/1), open, draft |
-| Latest branch changes | One-command acceptance suite; six Edge Function Deno checks; leased Paystack webhook claims/recovery/replay source; opt-in Resend email queue/worker source; channel-specific inbox preferences; durable notification retries; rollback database regressions; release documentation |
-| Database | Existing ProofPort Supabase project `cszkhqmdfvhvyxfqpcyv`; five additive migrations applied: `20261211203749`, `20261211204909`, `20261211205700`, `20261211210048`, `20261211210546` |
-| CI evidence | Push run [#48947618974](https://github.com/veerex758/Jumptask-clone/actions/runs/48947618974) and PR run [#48947620537](https://github.com/veerex758/Jumptask-clone/actions/runs/48947620537) both passed on commit `2fc7040edeb21dd1959cf3162f23f4291aaa0352`: dependency audit (zero vulnerabilities), six Edge Function Deno checks, `npm run test:all`, Vite build, browser shell/mobile, HTTP-origin and mocked onboarding. |
-| Latest Ready Preview on this branch | [Ready Preview](https://jumptask-clone-9way3157m-victor-35bc.vercel.app/) at commit `2fc7040edeb21dd1959cf3162f23f4291aaa0352`; deployment metadata is `READY` and the application returned HTTP 200. This is Preview, not Production. |
-| Production | No production deployment or promotion performed. Vercel project reports password protection and SSO protection both disabled; deployment URLs are publicly reachable, so app-level authentication/RLS must protect all customer data. |
+| Feature branch | `feature/proofport-foundation-2027-launch`; source baseline commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63` |
+| Pull requests | #1, #4, #5 and #6 are merged; #2 and #3 are closed without merge. GitHub reports no open PRs. |
+| Latest branch changes | Hosted ProofPort index migration reconciliation; Supabase `@supabase/server` secret-key auth for payment/email workers; self-contained worker dependencies; explicit Deno npm configuration in CI; latest source deployments below |
+| Database | Supabase project `supabase-bistre-mirror` (`cszkhqmdfvhvyxfqpcyv`). Latest ProofPort migration `20261213121957_proofport_ai_fk_covering_indexes` is applied and matches the repository filename. |
+| CI evidence | GitHub Actions run [#49109485265](https://github.com/veerex758/Jumptask-clone/actions/runs/49109485265) passed on `b663fc53f37ad4ca69d3f13cf28d30259e302a63`: npm audit (zero high-severity findings), six Edge Function Deno checks, 77 unit tests, production build, desktop/mobile shell checks, HTTP-origin checks, mocked signup/onboarding and isolated database regressions. |
+| Latest Ready Preview | [Preview](https://jumptask-clone-m5m25k56n-victor-35bc.vercel.app/) is `READY` at commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63`. Its Preview `VITE_SUPABASE_URL` was verified to match the designated ProofPort project. A real authenticated browser journey against the deployed URL has not been performed. |
+| Active Edge Functions | `paystack-webhook` v6; `paystack-webhook-recovery` v1; `proofport-email-delivery` v1; `paystack-initialize` v5; `procurement-assistant` v11; `proofport-manage-members` v4. All six report `ACTIVE`. |
 
-The four PRs form a dependency chain: PR #1 → PR #2 → PR #3 → PR #4. They remain drafts and must be reviewed/merged in order by the owner. This report does not authorise merging.
+PRs #1, #4, #5 and #6 are merged; #2 and #3 are closed without merge. No PR is currently open. The latest engineering changes are committed directly to the designated ProofPort feature branch; this report does not authorise a Production release.
 
 ## Feature completion matrix
 
@@ -61,8 +61,8 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Paystack checkout | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Server-side initialization and API verification code exists. Test credentials and owner-approved plan prices are absent; no live charge was made. |
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
-| Durable webhook queue / retries / DLQ / replay | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Signed receipt ledger, duplicate delivery state, bounded retries and terminal failure. New lease-based worker recovers abandoned processing, prevents concurrent claim races and supports service-role operator replay; SQL test passed. Handler and recovery worker source are **not deployed**; no Paystack secrets or pg_net/Vault scheduler config exists. Live sandbox and reconciliation acceptance remain open. |
-| Notifications and activity | **IMPLEMENTED; EMAIL EXTERNAL CONFIGURATION REQUIRED** | In-app alerts and expiry reminders work with user read/dismiss preferences. Per-user in-app/email channels are distinct; email-only notifications are not shown in the in-app feed. Durable Resend queue supports leasing, bounded retries, dead-letter and replay; the Edge Function source is not deployed/scheduled and no real email has been sent. WhatsApp is not implemented. |
+| Durable webhook queue / retries / DLQ / replay | **IMPLEMENTED; LIVE SCHEDULING AND PROVIDER ACCEPTANCE OPEN** | Signed receipt ledger, deduplication, bounded retries, terminal failure, lease recovery and operator replay are covered by SQL regressions. Paystack webhook v6 and recovery worker v1 are active in Supabase; the recovery worker uses `@supabase/server` secret-key authentication. No recovery schedule was created, Paystack secrets were not runtime-verified, and sandbox reconciliation has not been tested. |
+| Notifications and activity | **IMPLEMENTED; EMAIL SCHEDULING AND PROVIDER ACCEPTANCE OPEN** | In-app alerts and expiry reminders work with user read/dismiss preferences. Per-user in-app/email channels are distinct. Durable Resend queue supports leases, bounded retries, dead-letter and replay; `proofport-email-delivery` v1 is active with secret-key authentication but is not scheduled or invoked. Resend credentials/sender domain and real delivery acceptance remain unverified. WhatsApp is not implemented. |
 | Security / tenant isolation | **IMPLEMENTED AND TESTED, REVIEW REQUIRED** | RLS/storage/role tests and workspace-scoped server paths exist. An independent security review is still mandatory. |
 | Leaked-password protection | **BLOCKED BY PLAN** | Supabase Auth setting is unavailable on the currently connected plan. Do not claim it is enabled. |
 | SECURITY DEFINER lint warnings | **REVIEWED EXCEPTIONS** | `proofport_create_workspace` and `proofport_set_requirement_review` must be callable by authenticated users. They use an empty search_path and explicit actor/workspace checks. Do not revoke/disable these flows merely to silence the linter. |
@@ -90,6 +90,8 @@ Migration `20261211203749_proofport_checklist_completion_rules` adds only these 
 
 The migration is applied on the connected ProofPort database and matches its recorded migration version. The existing checklist row was verified to retain the strict defaults. The test script `tests/proofport_checklist_completion_rules.sql` creates synthetic Auth/workspace/checklist data and rolls it all back; it was executed successfully. No Commerce/Aivanta schema was changed.
 
+Migration `20261213121957_proofport_ai_fk_covering_indexes` was applied to the designated Preview Supabase project after confirming the Preview URL. It adds three indexes on ProofPort-owned AI-message and notification-delivery foreign-key columns only; it changes no rows and touches no Commerce objects. The repository migration was renamed to this exact hosted ledger version to keep future fresh builds aligned.
+
 ## CI and security checks
 
 GitHub Actions workflow now runs:
@@ -100,7 +102,9 @@ GitHub Actions workflow now runs:
 5. Real HTTP-origin app smoke tests
 6. Mocked signup-to-first-business onboarding journey
 
-Both current branch runs [#48947618974](https://github.com/veerex758/Jumptask-clone/actions/runs/48947618974) and [#48947620537](https://github.com/veerex758/Jumptask-clone/actions/runs/48947620537) passed on commit `2fc7040edeb21dd1959cf3162f23f4291aaa0352`, including dependency audit (zero vulnerabilities), Deno type-check of all six Edge Function entrypoints, `npm run test:all`, production build, Playwright browser shell/mobile, HTTP-origin and mocked onboarding.
+The latest branch run [#49109485265](https://github.com/veerex758/Jumptask-clone/actions/runs/49109485265) passed on commit `b663fc53f37ad4ca69d3f13cf28d30259e302a63`. It reported zero high-severity npm audit findings, successful Deno type-checks for all six Edge Function entrypoints, 77 passing unit tests, successful Vite production build, desktop/mobile shell checks at 1440×1000, 390×844 and 360×800, HTTP-origin checks at desktop/mobile widths, mocked signup/onboarding acceptance and isolated local PostgreSQL migration/regression tests.
+
+Performance advisor initially identified three ProofPort unindexed foreign-key paths on AI-message and notification-delivery tables. The additive migration `20261213121957_proofport_ai_fk_covering_indexes` has now applied the three matching indexes; those three warnings disappeared on the subsequent advisor check. Remaining unused-index findings were not used as a reason to drop any index, and no Commerce index was changed.
 
 Supabase security warnings observed:
 - Leaked-password protection disabled due to plan availability.
@@ -109,17 +113,17 @@ Supabase security warnings observed:
 
 ## Deployment and access notes
 
-The current Preview at commit `2fc7040edeb21dd1959cf3162f23f4291aaa0352` is Ready and returned HTTP 200. Vercel reports password and SSO protection disabled, so deployment URLs are publicly reachable; application sign-in and RLS must protect workspace data. The deployed AI assistant, membership-management and Paystack initialization Edge Functions were source-compared with the prior branch and match. The deployed Paystack webhook is still an older version; the updated webhook and new Paystack recovery/email workers have not been deployed.
+The current Vercel Preview `https://jumptask-clone-m5m25k56n-victor-35bc.vercel.app/` is Ready at code baseline `b663fc53f37ad4ca69d3f13cf28d30259e302a63`. The Preview `VITE_SUPABASE_URL` was verified as `https://cszkhqmdfvhvyxfqpcyv.supabase.co`. Vercel password and SSO protections are disabled; application authentication and RLS must protect workspace data. Supabase reports all six ProofPort Edge Functions active: `paystack-webhook` v6 (`verify_jwt=false`, Paystack HMAC checked in-handler), `paystack-webhook-recovery` v1 and `proofport-email-delivery` v1 (`verify_jwt=false`, `@supabase/server` `auth: 'secret'` checks the `apikey` credential), plus the existing authenticated v5/v11/v4 functions. Recovery and email workers are deployed but not scheduled or triggered. No payment or email test was sent during this work. A direct authenticated end-to-end browser test against the deployed Preview remains outstanding.
 
 ## External configuration and owner decisions still required
 
-1. **Email delivery:** verify a Resend sender domain, configure Supabase custom SMTP/redirect allow-list, set `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM`, deploy the new `proofport-email-delivery` function, configure `pg_net` plus Vault-backed service-role scheduling, then test Auth emails and notification delivery.
+1. **Email delivery:** verify a Resend sender domain, configure Supabase custom SMTP/redirect allow-list, confirm `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` are present, configure approved Vault-backed scheduling for the already-deployed `proofport-email-delivery` worker, then test Auth emails and notification delivery.
 2. **AI:** configure `GROQ_API_KEY` and optionally a supported model in Supabase Edge Function secrets; then test success, quota exhaustion and provider failure.
 3. **Payments:** approve plan prices and commercial terms, configure Paystack test credentials/webhook secret, test sandbox transactions and webhook retries, reconcile records, then separately authorise production payment activation. No pricing has been invented.
 4. **Malware scanning:** choose a scanner and data-processing arrangement before any third-party transfer of customer files.
 5. **Legal/support:** provide the legal operator name, support contact, privacy/retention choices and reviewed policy text.
 6. **Recovery/operations:** run a disposable-workspace backup restore and recovery drill, configure monitoring/alerting and define incident response.
-7. **Scheduling:** enable `pg_net` and store the approved endpoint/service-role credentials in Supabase Vault before securely scheduling Paystack recovery and Resend delivery workers. No key is stored in Git or browser code.
+7. **Scheduling:** verify/enable the required `pg_net` support, store the approved Supabase secret key in Vault, and configure schedules for the already-deployed Paystack recovery and Resend workers. No key is stored in Git or browser code; no schedule was created in this delivery.
 8. **Acceptance:** perform manual duplicate-file checks and real Auth/storage/Android tests using synthetic or redacted files.
 
 ## Release decision
