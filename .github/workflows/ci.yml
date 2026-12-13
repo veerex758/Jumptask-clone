@@ -29,12 +29,12 @@ jobs:
         run: npm audit --audit-level=high
       - name: Type-check every ProofPort Edge Function
         run: |
-          deno check --no-lock supabase/functions/paystack-initialize/index.ts
-          deno check --no-lock supabase/functions/paystack-webhook/index.ts
-          deno check --no-lock supabase/functions/paystack-webhook-recovery/index.ts
-          deno check --no-lock supabase/functions/proofport-email-delivery/index.ts
-          deno check --no-lock supabase/functions/procurement-assistant/index.ts
-          deno check --no-lock supabase/functions/proofport-manage-members/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-initialize/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-webhook/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-webhook-recovery/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/proofport-email-delivery/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/procurement-assistant/index.ts
+          deno check --config=supabase/functions/deno.json --no-lock supabase/functions/proofport-manage-members/index.ts
       - name: Install Playwright browser
         run: |
           python -m pip install -r requirements-dev.txt
