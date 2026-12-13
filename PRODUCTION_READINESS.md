@@ -210,3 +210,69 @@ Refactored the app's CSV parser, date normaliser, duplicate fingerprint and safe
 ## Consolidated database regression runner (12 December 2026)
 
 All 20 SQL regression scripts are now concatenated, in their existing order and with their original transaction boundaries, in `tests/proofport_full_regression.sql`. The combined 92.7 KB script was executed once against the designated ProofPort project; it completed without SQL exceptions and returned the final configurable expiry-window assertions. A safe psql wrapper `tests/run-proofport-db-regressions.sh` and npm scripts `test:db` and `test:full` were added. To run both application and database suites on an operator workstation use `PROOFPORT_DATABASE_URL=<direct ProofPort DB connection> npm run test:full`; the URL is read only from the environment, is never echoed or committed, and must never be a publishable/browser key. GitHub Actions continues to run the app suite without any production DB credentials.
+
+---
+
+## Current-state reconciliation and release gates (13 December 2026)
+
+This section supersedes earlier statements in this document about the active branch, PR merge state, CI setup, migration filenames, Preview deployment, and plan-catalogue status. Historical entries above are retained as an audit trail.
+
+### Repository and completed engineering changes
+
+- Active repository: `veerex758/Jumptask-clone`.
+- Active working branch: `feature/proofport-foundation-2027-launch`.
+- Current feature-branch commit at the start of this addendum: `18be5d1c8000c159af1580cb4d88d59d91913390`.
+- PR #5, `test: verify Paystack duplicate finalization is idempotent`, was merged into this feature branch as `b9e9582d7f97d4cd434bf48f1e22336716cd4ba1`. It adds rollback-only Paystack duplicate-finalisation checks and a local-only Supabase regression workflow. The SQL runner now refuses non-loopback hosts.
+- PR #6, `perf: add covering indexes for ProofPort AI and notification foreign keys`, was merged into this feature branch as `18be5d1c8000c159af1580cb4d88d59d91913390`. It adds three ProofPort-only composite foreign-key indexes and exact schema assertions. Neither PR changed `main`.
+
+### Validation evidence
+
+- PR #5 checks passed, including a fresh isolated Supabase local stack, replay of repository migrations, rollback-only SQL regressions and teardown (GitHub Actions run #49011234245, attempt 3). Its post-merge run #49082108819 also completed successfully.
+- PR #6 checks passed before merge (GitHub Actions run #49082216281): application checks, dependency audit, Edge Function type-check, browser suite, isolated local Supabase migration rebuild and all synthetic rollback-only database regressions.
+- On the merge commit, application checks passed in run #49082433948. The post-merge database job was still being finalised at the time of this update; use the live Actions run for its final conclusion.
+- The latest Vercel Preview for the feature branch is deployment `dpl_2o3mcDM6StpsVEETXcwWfs55N7B7`, reported READY, URL: https://jumptask-clone-3tnr69hxi-victor-35bc.vercel.app/. This is a Preview, not Production.
+- The Preview `VITE_SUPABASE_URL` was read from Vercel environment metadata and its host matched the designated ProofPort project `cszkhqmdfvhvyxfqpcyv.supabase.co`.
+
+### Database history and change boundary
+
+The hosted Supabase project `cszkhqmdfvhvyxfqpcyv` is named `supabase-bistre-mirror`. It contains both ProofPort and Commerce migration history/tables. The 35 ProofPort migration files that correspond to migrations already recorded in Supabase now have exact matching version/name filenames in the repository. Nine filenames were aligned to the recorded versions without changing their SQL contents and without modifying the hosted migration ledger.
+
+PR #6 adds one further, not-yet-applied ProofPort migration: `20261213080000_proofport_ai_fk_covering_indexes.sql`. It creates:
+- `proofport_ai_messages(conversation_id, workspace_id)`
+- `proofport_ai_messages(workspace_id, user_id)`
+- `proofport_notification_deliveries(workspace_id, user_id)`
+
+These indexes cover the three foreign keys identified by the Supabase Performance Advisor. The migration passed isolated local replay and its read-only assertions passed in PR CI. **It has not been applied to the hosted Supabase project.** The live advisor may continue to report these missing indexes until an appropriately isolated hosted environment is confirmed and the migration is authorised/applied.
+
+Do not run `supabase db push` from this ProofPort repository against the current shared project: the hosted ledger also contains Commerce migrations that are intentionally absent from this repository. No hosted SQL, migration, storage object or customer record was changed during this update. No Commerce/Aivanta tables or data were modified.
+
+### Live security and infrastructure observations
+
+- `proofport-documents` is a private bucket with a 10 MiB upload limit. Its Storage policies scope reads to workspace members and deletes to workspace owners/admins.
+- RLS is enabled on the reviewed ProofPort and Commerce tables. Webhook receipt rows are not directly readable/writable by anonymous or authenticated roles; worker RPCs are restricted to service-role execution.
+- The server-side AI request quota is set to 20 requests per user/workspace per hour.
+- `pg_cron` and `supabase_vault` are installed; `pg_net` is not. The daily ProofPort expiration-notification cron is active. No scheduled Paystack recovery or email-delivery worker was found.
+- Deployed Edge Functions include `paystack-initialize`, `paystack-webhook`, `procurement-assistant` and `proofport-manage-members`. The deployed Procurement Assistant source matches the feature branch. The deployed Paystack webhook is older than the current branch implementation. The `paystack-webhook-recovery` and `proofport-email-delivery` functions exist in repository source but are not deployed.
+- Supabase Security Advisor reports leaked-password protection disabled. It also flags two authenticated SECURITY DEFINER RPCs: `proofport_create_workspace` and `proofport_set_requirement_review`. Source inspection confirms both use an empty search path and validate the authenticated actor; workspace creation binds ownership to `auth.uid()`, while requirement review checks membership role and requirement/workspace association. Keep the Advisor warning visible and retain regression coverage.
+- The live plan catalogue currently contains active 30-day NGN entries: Supplier ₦4,900, Team ₦14,900 and Consultant ₦24,900. Owner approval of these prices has not been independently confirmed. Do not enable live charging or initiate real transactions until the owner confirms the prices and provider settings.
+
+### Remaining release blockers
+
+| Area | Current state |
+|---|---|
+| Authentication security | Leaked-password protection is disabled in Supabase Auth; enable and verify it in the designated project. |
+| Email and account recovery | SMTP/delivery acceptance is not verified with a real controlled account. |
+| AI provider | Real Groq request/tenant-scope acceptance still requires provider credentials and controlled testing. |
+| Paystack | Sandbox acceptance, webhook-secret verification and reconciliation have not been demonstrated in this run. The currently deployed webhook is behind repository source. |
+| Durable workers | Recovery/email worker source is not deployed; `pg_net` and schedules are not configured. |
+| Pricing and subscriptions | Prices are active in the catalogue, but owner approval is unconfirmed; full subscription lifecycle, renewals, cancellations and provider reconciliation still need demonstrated end-to-end acceptance. |
+| Document safety | Malware scanning is not implemented/verified. |
+| Data recovery | A documented, tested backup/restore and disaster-recovery drill remains outstanding. |
+| Operations and legal | Monitoring/incident response, independently reviewed security, accurate legal/privacy/terms and a verified support operation remain release gates. |
+| Customer acceptance | Real signed-in acceptance, cross-tenant attack tests, and current Android/iOS/desktop device testing remain outstanding. |
+| Live infrastructure | Confirm a dedicated/isolated Preview Supabase target before deploying any database migration or Edge Function. Do not use the current shared ProofPort/Commerce project as a migration target without an approved isolation plan. |
+
+### Release decision
+
+**NO-GO for public/commercial launch.** The feature branch now has stronger local CI, migration-history alignment, and a tested additive index migration. These are engineering improvements, not proof of live provider readiness or production security. No production deployment, hosted database migration, Edge Function deployment, live payment, or real-money charge was performed. Keep Production locked until each applicable release gate is demonstrated and the owner authorises release.
+
