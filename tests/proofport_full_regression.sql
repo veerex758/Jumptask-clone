@@ -1,9 +1,10 @@
 -- PROOFPORT DATABASE ACCEPTANCE SUITE
--- Target ONLY ProofPort Supabase project cszkhqmdfvhvyxfqpcyv.
--- Run as a database operator with permission to switch to service_role for test assertions.
--- Data-mutating scripts have their own BEGIN/ROLLBACK transaction and synthetic fixtures.
--- Other scripts are read-only schema, privilege, index, RLS and policy assertions.
--- Do not remove or change ROLLBACK statements. No Commerce/Aivanta data is intentionally referenced.
+-- Target ONLY an isolated local Supabase/PostgreSQL database initialized from this repository's migrations.
+-- Never run this synthetic-write suite against any hosted database, including staging or production.
+-- Run as a local database operator with permission to switch to service_role for test assertions.
+-- Data-mutating sections use synthetic fixtures and their own BEGIN/ROLLBACK transactions.
+-- Other sections are read-only schema, privilege, index, RLS and Storage policy assertions.
+-- Do not remove or change ROLLBACK statements. No Commerce/Aivanta data is referenced.
 -- A successful run means all included SQL assertions completed without exception.
 
 
@@ -109,9 +110,10 @@ rollback;
 
 -- ============================================================================
 -- 03. paystack_finalize_transaction.sql
--- ============================================================================
 -- Paystack finalizer transaction integration test; no external network or real charge.
 -- Synthetic user, payment attempt and temporary price change are rolled back.
+-- Verifies that a second finalization is explicitly identified as a duplicate and
+-- cannot extend/reset the active subscription period or create another receipt.
 begin;
 insert into auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values ('56565656-5656-4656-8656-565656565656','authenticated','authenticated','paystack-test@example.invalid',now(),
@@ -124,24 +126,70 @@ values(current_setting('proofport.payment_test.workspace_id')::uuid,'56565656-56
 'PP-QA-FINALIZER-56565656','supplier',123400,'NGN','paystack-test@example.invalid','pending');
 select set_config('request.jwt.claim.role','service_role',true);
 select set_config('request.jwt.claims','{"role":"service_role"}',true);
-select public.proofport_finalize_paystack_payment('PP-QA-FINALIZER-56565656','999001',repeat('a',64),'charge.success',123400,'NGN','paystack-test@example.invalid','CUS_QA_56565656') as first_finalize;
-select public.proofport_finalize_paystack_payment('PP-QA-FINALIZER-56565656','999001',repeat('a',64),'charge.success',123400,'NGN','paystack-test@example.invalid','CUS_QA_56565656') as duplicate_finalize;
+
+do $test$
+declare
+  first_result jsonb;
+  duplicate_result jsonb;
+  first_period_start timestamptz;
+  first_period_end timestamptz;
+  duplicate_period_start timestamptz;
+  duplicate_period_end timestamptz;
+begin
+  first_result := public.proofport_finalize_paystack_payment(
+    'PP-QA-FINALIZER-56565656','999001',repeat('a',64),'charge.success',
+    123400,'NGN','paystack-test@example.invalid','CUS_QA_56565656'
+  );
+  if first_result->>'success' <> 'true' or first_result ? 'duplicate' then
+    raise exception 'First valid payment finalization did not apply exactly once: %', first_result;
+  end if;
+
+  select current_period_start,current_period_end
+  into first_period_start,first_period_end
+  from public.proofport_subscriptions
+  where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid;
+
+  duplicate_result := public.proofport_finalize_paystack_payment(
+    'PP-QA-FINALIZER-56565656','999001',repeat('a',64),'charge.success',
+    123400,'NGN','paystack-test@example.invalid','CUS_QA_56565656'
+  );
+  if duplicate_result->>'success' <> 'true'
+     or duplicate_result->>'duplicate' <> 'true' then
+    raise exception 'Second finalization was not safely identified as duplicate: %', duplicate_result;
+  end if;
+
+  select current_period_start,current_period_end
+  into duplicate_period_start,duplicate_period_end
+  from public.proofport_subscriptions
+  where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid;
+
+  if first_period_start is distinct from duplicate_period_start
+     or first_period_end is distinct from duplicate_period_end then
+    raise exception 'Duplicate finalization changed the subscription billing period';
+  end if;
+
+  if (select count(*) from public.proofport_payment_attempts
+      where reference='PP-QA-FINALIZER-56565656' and status='succeeded') <> 1 then
+    raise exception 'Duplicate finalization changed or duplicated the successful payment attempt';
+  end if;
+
+  if (select count(*) from public.proofport_webhook_events
+      where payload_sha256=repeat('a',64) and status='processed') <> 1 then
+    raise exception 'Duplicate finalization created more than one processed webhook receipt';
+  end if;
+end
+$test$;
+
 select jsonb_build_object(
- 'payment_status',(select status from public.proofport_payment_attempts where reference='PP-QA-FINALIZER-56565656'),
- 'payment_status_expected','succeeded',
- 'subscription_plan',(select plan_key from public.proofport_subscriptions where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid),
- 'subscription_plan_expected','supplier',
- 'subscription_status',(select status from public.proofport_subscriptions where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid),
- 'subscription_status_expected','active',
- 'webhook_event_status',(select status from public.proofport_webhook_events where payload_sha256=repeat('a',64)),
- 'webhook_event_status_expected','processed',
- 'webhook_attempt_count',(select attempt_count from public.proofport_webhook_events where payload_sha256=repeat('a',64)),
- 'webhook_attempt_count_expected',1
-) as proofport_payment_finalizer_results;
+ 'duplicate_finalization_result','success=true, duplicate=true',
+ 'subscription_period_unchanged',true,
+ 'single_successful_payment_attempt',(select count(*)=1 from public.proofport_payment_attempts where reference='PP-QA-FINALIZER-56565656' and status='succeeded'),
+ 'single_processed_webhook_receipt',(select count(*)=1 from public.proofport_webhook_events where payload_sha256=repeat('a',64) and status='processed')
+) as proofport_payment_idempotency_results;
+
 rollback;
 
 
--- ============================================================================
 -- 04. paystack_webhook_receipt.sql
 -- ============================================================================
 -- Paystack durable receipt, idempotency, retry and terminal-state test.
