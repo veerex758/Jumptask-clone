@@ -1,39 +1,39 @@
 # Scheduling ProofPort background workers
 
-This procedure is intentionally **not run yet**. The current database has no ProofPort Vault secrets and no `pg_net` extension, and the two new Edge Functions are source-only until provider credentials are configured.
+This procedure is intentionally **not run yet**. The live database is the designated ProofPort project `cszkhqmdfvhvyxfqpcyv`. As checked on 13 December 2026, the Paystack webhook v6, Paystack recovery worker v1 and email-delivery worker v1 are deployed and active; their deployed entrypoint source matches this feature branch. The existing expiry-notification cron job is the only active ProofPort schedule. The database has no ProofPort Vault secrets, and `pg_net` is available but not installed. Therefore webhook recovery and opt-in email delivery are not scheduled.
 
 ## Configure secrets securely
 
 In the Supabase Dashboard for project `cszkhqmdfvhvyxfqpcyv`:
 
-1. Verify the intended project URL is `https://cszkhqmdfvhvyxfqpcyv.supabase.co`.
-2. In Vault, add a secret named `proofport_project_url` containing that project URL.
-3. Add a secret named `proofport_service_role_key` containing the project's server-side Secret API key. Never use a publishable/anon key. Do not put the key in Git, browser/Vercel public variables, or chat.
-4. In Edge Function Secrets, configure `PAYSTACK_SECRET_KEY` for the Paystack recovery worker after Paystack test credentials have been approved.
-5. Configure `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` after the sender domain is verified in Resend.
+1. Verify the project URL is exactly `https://cszkhqmdfvhvyxfqpcyv.supabase.co`.
+2. In Vault, add a secret named `proofport_project_url` containing that exact project URL.
+3. Add a secret named `proofport_secret_api_key` containing the project's **new Supabase Secret API key** (`sb_secret_...`). Do not use a publishable/anon key or a legacy service-role JWT. Never put this key in Git, browser/Vercel public variables, or chat.
+4. In Edge Function Secrets, configure `PAYSTACK_SECRET_KEY` and `PAYSTACK_WEBHOOK_SECRET` with approved Paystack test credentials before testing payment recovery. Keep `PAYSTACK_MODE=test` for test checkout.
+5. Configure `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` only after the sender domain is verified in Resend.
 
 The email worker sends only notification title/message text and never includes document bytes, attachment content or private signed URLs. The queue is only created for members who explicitly enabled email notifications.
 
-## Deploy the functions before scheduling
+## Confirm the deployed functions
 
-Deploy these source entrypoints to the same ProofPort Supabase project after their secrets are in place:
+The current designated project already reports these functions as active:
 
-- `paystack-webhook` (updated claim-before-verify handler)
-- `paystack-webhook-recovery`
-- `proofport-email-delivery`
+- `paystack-webhook` (v6; verifies Paystack's raw-body HMAC signature)
+- `paystack-webhook-recovery` (v1; authenticates internal calls with the Supabase Secret API key)
+- `proofport-email-delivery` (v1; authenticates internal calls with the Supabase Secret API key)
 
-The first two are payment-critical. Test them with Paystack test mode before any live activation. The email worker must be checked with a verified Resend sender and a synthetic account before enabling customer email.
+If any of their source files change, redeploy the corresponding function to the same ProofPort project and compare the deployed version before scheduling.
 
-All three use `verify_jwt = false` where applicable only because each request validates the Supabase server Secret API key in an `apikey` header itself using a constant-time comparison. Never remove this check.
+`paystack-webhook` intentionally has `verify_jwt=false` because Paystack cannot send a Supabase credential; the handler authenticates each event using the Paystack HMAC signature over the raw request body. The two internal workers also use `verify_jwt=false` at the platform layer but validate the Supabase Secret API key in the `apikey` header through `withSupabase({ auth: "secret" })`. Never remove either authentication check.
 
 ## Schedule workers
 
-After migrations, functions and secrets are confirmed, review then run `schedule_proofport_workers.sql` in the Supabase SQL Editor. It checks Vault prerequisites and required queue RPCs, enables `pg_net`, and (re)creates only these two jobs:
+After the provider secrets, Vault secrets and deployed function versions are confirmed, review then run `schedule_proofport_workers.sql` in the Supabase SQL Editor. It first validates the exact ProofPort URL, the `sb_secret_...` key prefix, the two queue RPCs, `pg_cron`, `pg_net` availability and the `extensions` schema. Only after those checks pass does it install `pg_net` and (re)create these two jobs:
 
 - Paystack webhook recovery: every minute, max 25 events per batch.
 - Resend notification delivery: every 5 minutes, max 25 messages per batch.
 
-It leaves the existing `proofport-expiry-notification-worker` schedule intact. The schedule script does not contain secret values; the requests read them from Vault. Supabase documents this pg_cron + pg_net + Vault pattern for Edge Function invocation. Note that pg_net temporarily stores request headers in its internal queue until the HTTP request is sent, so keep direct database access restricted. [Supabase Edge Function scheduling](https://supabase.com/docs/guides/functions/schedule-functions).
+A failed preflight does not install an extension or change cron jobs. The script unschedules only its two named jobs and leaves `proofport-expiry-notification-worker` intact. It never changes any Commerce or Aivanta object. The script does not contain secret values; the requests read them from Vault. Supabase documents this pg_cron + pg_net + Vault pattern for Edge Function invocation. Note that pg_net temporarily stores request headers in its internal queue until the HTTP request is sent, so keep direct database access restricted. [Supabase Edge Function scheduling](https://supabase.com/docs/guides/functions/schedule-functions).
 
 ## Verify and monitor
 
@@ -42,4 +42,4 @@ It leaves the existing `proofport-expiry-notification-worker` schedule intact. T
 - Confirm one synthetic email is accepted by Resend, then replay the same delivery ID and confirm Resend idempotency prevents a duplicate message during its idempotency window.
 - Test failed provider calls, expired leases, retry exhaustion and operator replay.
 - Confirm Paystack events remain pending until independently verified and finalized.
-- Remove/disable the scheduler jobs if configuration is compromised, and rotate the server Secret API key.
+- Remove/disable only the two worker jobs if their configuration is compromised, and rotate the Supabase Secret API key.
