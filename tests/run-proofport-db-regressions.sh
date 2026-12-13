@@ -12,7 +12,7 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 2
 fi
 
-# Do not echo the connection URL. The SQL file contains 20 ordered regression
+# Do not echo the connection URL. The SQL file contains 22 ordered regression
 # sections. Mutating tests have their own BEGIN/ROLLBACK; read-only checks
 # inspect schema, grants, RLS, indexes and Storage policies.
 psql --no-psqlrc --set ON_ERROR_STOP=1 \
