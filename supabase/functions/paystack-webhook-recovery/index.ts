@@ -1,5 +1,5 @@
 import { withSupabase } from "npm:@supabase/server@1.10.0";
-import { normalizeVerifiedTransaction, retryDelaySeconds } from "../paystack-webhook/retry.js";
+import { normalizeVerifiedTransaction, retryDelaySeconds } from "./retry.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
