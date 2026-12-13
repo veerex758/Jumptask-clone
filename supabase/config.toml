@@ -1,17 +1,17 @@
 project_id = "proofport-local-regression"
 
 [functions.paystack-webhook]
-# Paystack does not send a Supabase user JWT. The handler authenticates each
-# request by verifying the Paystack-Signature HMAC before persisting a receipt.
-# Keep this endpoint public at the platform layer only; do not remove the
-# in-handler Paystack signature verification.
+# Paystack does not send Supabase credentials. @supabase/server allows
+# unauthenticated transport access here; the handler verifies the Paystack
+# HMAC signature before any database or payment operation.
 verify_jwt = false
 
 [functions.paystack-webhook-recovery]
-# This endpoint is invoked only by the service-role scheduler. The handler
-# performs an exact service-key check before claiming any recovery work.
+# Internal worker endpoint. withSupabase auth='secret' validates the
+# Supabase secret API key supplied in the apikey header.
 verify_jwt = false
 
 [functions.proofport-email-delivery]
-# The handler performs a strict service-role bearer check before claiming queued email.
+# Internal worker endpoint. withSupabase auth='secret' validates the
+# Supabase secret API key supplied in the apikey header.
 verify_jwt = false

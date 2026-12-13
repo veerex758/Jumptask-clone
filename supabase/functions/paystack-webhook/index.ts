@@ -1,15 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { withSupabase } from "npm:@supabase/server@1.10.0";
 import { verifyPaystackWebhookSignature } from "./paystack-signature.ts";
 import { isTerminalWebhookStatus, normalizeVerifiedTransaction, retryDelaySeconds } from "./retry.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function adminKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { return ""; }
 }
 
 async function sha256(value: string): Promise<string> {
@@ -55,14 +49,12 @@ async function retryOrDeadLetter(
   return json({ error: "Payment verification is temporarily unavailable. Paystack may retry this event." }, 502);
 }
 
-Deno.serve(async (request: Request) => {
+Deno.serve(withSupabase({ auth: "none" }, async (request: Request, ctx) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceKey = adminKey();
   const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
   const webhookSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET");
-  if (!supabaseUrl || !serviceKey || !paystackSecret) {
+  if (!paystackSecret) {
     return json({ error: "Webhook processing is not configured" }, 503);
   }
 
@@ -83,9 +75,7 @@ Deno.serve(async (request: Request) => {
   const rawReference = event?.data?.reference;
   const reference = typeof rawReference === "string" && rawReference.length <= 100 ? rawReference : null;
   const payloadHash = await sha256(rawBody);
-  const admin = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const admin = ctx.supabaseAdmin;
 
   // Persist a signed, minimal receipt before making any provider API call.
   // Raw payloads (which may include payment/authorization details) are not stored.
@@ -169,4 +159,4 @@ Deno.serve(async (request: Request) => {
     return await retryOrDeadLetter(admin, payloadHash, Number(receipt.attempt_count || 1),
       "Paystack verification service is temporarily unavailable");
   }
-});
+}));

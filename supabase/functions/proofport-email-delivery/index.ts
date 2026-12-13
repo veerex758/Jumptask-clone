@@ -1,24 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { withSupabase } from "npm:@supabase/server@1.10.0";
 import { notificationEmailRetryDelaySeconds } from "./retry.js";
 import { isValidEmailAddress, sanitizeEmailSubject } from "../../../src/email-utils.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function adminKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { return ""; }
-}
-
-function constantTimeEqual(left: string, right: string): boolean {
-  const a = new TextEncoder().encode(left);
-  const b = new TextEncoder().encode(right);
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i += 1) mismatch |= a[i] ^ b[i];
-  return mismatch === 0;
 }
 
 function textBody(title: string, message: string): string {
@@ -34,20 +19,12 @@ function textBody(title: string, message: string): string {
   ].join("\n");
 }
 
-Deno.serve(async (request: Request) => {
+Deno.serve(withSupabase({ auth: "secret" }, async (request: Request, ctx) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const serviceKey = adminKey();
-  const authorization = request.headers.get("Authorization") || "";
-  const suppliedKey = request.headers.get("apikey") || (authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : authorization.trim());
-  if (!serviceKey || !constantTimeEqual(suppliedKey, serviceKey)) {
-    return json({ error: "Service-role authorization is required" }, 401);
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const resendApiKey = Deno.env.get("RESEND_API_KEY");
   const from = Deno.env.get("PROOFPORT_EMAIL_FROM");
-  if (!supabaseUrl || !resendApiKey || !from) {
+  if (!resendApiKey || !from) {
     return json({ error: "Resend email delivery is not configured" }, 503);
   }
 
@@ -65,9 +42,7 @@ Deno.serve(async (request: Request) => {
   if (!Number.isSafeInteger(limit)) return json({ error: "Batch limit must be an integer" }, 400);
   limit = Math.max(1, Math.min(100, limit));
 
-  const admin = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const admin = ctx.supabaseAdmin;
   const { data: claimed, error: claimError } = await admin.rpc("proofport_claim_notification_email_deliveries", {
     p_limit: limit,
     p_lease_seconds: 180,
@@ -163,4 +138,4 @@ Deno.serve(async (request: Request) => {
   }
 
   return json({ success: true, ...summary });
-});
+}));

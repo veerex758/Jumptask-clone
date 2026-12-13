@@ -1,23 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { withSupabase } from "npm:@supabase/server@1.10.0";
 import { normalizeVerifiedTransaction, retryDelaySeconds } from "../paystack-webhook/retry.js";
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-function adminKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  try { return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default || ""; } catch { return ""; }
-}
-
-function constantTimeEqual(left: string, right: string): boolean {
-  const a = new TextEncoder().encode(left);
-  const b = new TextEncoder().encode(right);
-  if (a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let index = 0; index < a.length; index += 1) mismatch |= a[index] ^ b[index];
-  return mismatch === 0;
 }
 
 async function setTerminal(admin: any, payloadHash: string, status: "failed" | "ignored", reason: string) {
@@ -95,19 +80,11 @@ async function verifyAndFinalize(admin: any, paystackSecret: string, item: any) 
   }
 }
 
-Deno.serve(async (request: Request) => {
+Deno.serve(withSupabase({ auth: "secret" }, async (request: Request, ctx) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const serviceKey = adminKey();
-  const authorization = request.headers.get("Authorization") || "";
-  const suppliedKey = request.headers.get("apikey") || (authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : authorization.trim());
-  if (!serviceKey || !constantTimeEqual(suppliedKey, serviceKey)) {
-    return json({ error: "Service-role authorization is required" }, 401);
-  }
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
-  if (!supabaseUrl || !paystackSecret) {
+  if (!paystackSecret) {
     return json({ error: "Paystack recovery is not configured" }, 503);
   }
 
@@ -125,9 +102,7 @@ Deno.serve(async (request: Request) => {
   if (!Number.isSafeInteger(limit)) return json({ error: "Batch limit must be an integer" }, 400);
   limit = Math.max(1, Math.min(100, limit));
 
-  const admin = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const admin = ctx.supabaseAdmin;
   const { data: claimed, error: claimError } = await admin.rpc("proofport_claim_paystack_webhook_events", {
     p_payload_sha256: null,
     p_limit: limit,
@@ -150,4 +125,4 @@ Deno.serve(async (request: Request) => {
     }
   }
   return json({ success: true, ...summary });
-});
+}));
