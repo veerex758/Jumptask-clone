@@ -694,12 +694,26 @@ tbody tr:hover td { background: #fafbff; }
     .nav button.active{box-shadow:inset 3px 0 #8da0b4}
     .nav button:hover,.nav button.active{background:#22344a}
     .avatar{background:#e9edf1;color:#49627f}
+    .brand-lockup{display:block;height:auto;max-width:100%;object-fit:contain}
+    .public-logo{display:flex;align-items:center;min-width:0;font-size:0;gap:0}
+    .public-brand-lockup{width:232px}
+    .auth-brand{align-items:center}
+    .auth-brand-lockup{width:245px;max-width:calc(100% - 90px)}
+    .sidebar-brand-lockup{width:192px}
+    @media(max-width:650px){
+      .public-brand-lockup{width:170px}
+      .public-nav{gap:9px}
+      .public-nav>div:last-child{display:flex;gap:5px}
+      .public-nav>div:last-child .btn{padding:8px 9px;font-size:9px}
+      .public-nav-links{overflow-x:auto;justify-content:flex-start;white-space:nowrap;scrollbar-width:none}
+      .public-nav-links::-webkit-scrollbar{display:none}
+    }
     @media(prefers-reduced-motion:reduce){.btn:hover{transform:none}}
   </style>
 </head>
 <body>
   <section id="marketing-site" class="public-site">
-    <header class="public-nav"><div class="public-logo"><span class="public-logo-mark"><img src="/brand-mark.svg" alt="" aria-hidden="true"/></span>ProofPort</div><nav class="public-nav-links"><a href="#public-features">Features</a><a href="#public-how">How it works</a><a href="#public-faq">FAQs</a><a href="#public-plans">Plans</a><a href="#public-trust">Trust & limits</a></nav><div style="display:flex;gap:8px"><button class="btn small ghost" id="marketing-sign-in">Sign in</button><button class="btn primary small" id="marketing-start">Create free workspace</button></div></header>
+    <header class="public-nav"><div class="public-logo"><img class="brand-lockup public-brand-lockup" src="/brand-mark.svg" alt="ProofPort — Verify, Manage, Trade"/></div><nav class="public-nav-links"><a href="#public-features">Features</a><a href="#public-how">How it works</a><a href="#public-faq">FAQs</a><a href="#public-plans">Plans</a><a href="#public-trust">Trust & limits</a></nav><div style="display:flex;gap:8px"><button class="btn small ghost" id="marketing-sign-in">Sign in</button><button class="btn primary small" id="marketing-start">Create free workspace</button></div></header>
     <section class="public-hero"><div><span class="public-kicker">Supplier readiness, without the paperwork scramble</span><h1>Be ready when bigger buyers ask for your documents.</h1><p>ProofPort helps suppliers organise company credentials, monitor expiry dates, prepare buyer-specific requirement lists and reuse a clear Vendor Passport instead of rebuilding paperwork for every opportunity.</p><div class="public-cta"><button class="btn primary" id="marketing-start-main">Start your free workspace</button><a class="btn" href="#public-how">See how it works</a></div><div class="public-proof"><span>Private supplier workspace</span><span>Expiry monitoring</span><span>Reusable document index</span></div></div>
     <div class="public-preview"><div class="preview-top"><b>PROOFPORT · SUPPLIER OVERVIEW</b><span>Illustrative view</span></div><div class="preview-score"><div class="preview-score-ring">78%</div><div class="preview-score-copy"><strong>Supplier readiness</strong><small>Profile, evidence and expiry health at a glance.</small></div></div><div class="preview-list"><div class="preview-row"><span>Business registration</span><span class="preview-status">Current</span></div><div class="preview-row"><span>Tax documentation</span><span class="preview-status">Current</span></div><div class="preview-row"><span>Bank reference</span><span style="color:#f2c477;font-weight:800">Add evidence</span></div><div class="preview-row"><span>Buyer-specific checklist</span><span class="preview-status">Track gaps</span></div></div></div></section>
     <section class="public-section" id="public-features" style="background:#fff"><div class="public-section-inner"><h2>One supplier profile. A clearer path to readiness.</h2><p class="public-section-intro">Tools to keep business evidence organised and prepare for buyer onboarding. ProofPort supports preparation; it does not certify eligibility or document authenticity.</p><div class="public-feature-grid">
@@ -729,7 +743,7 @@ tbody tr:hover td { background: #fafbff; }
   </section>
   <section id="auth-screen" aria-labelledby="auth-title" hidden>
     <div class="auth-card">
-      <div class="auth-brand"><div class="auth-mark"><img src="/brand-mark.svg" alt="" aria-hidden="true"/></div><div><b>ProofPort</b><small>SUPPLIER DOCUMENT WORKSPACE</small></div><button type="button" id="auth-back" class="btn small ghost" style="margin-left:auto">← Back</button></div>
+      <div class="auth-brand"><img class="brand-lockup auth-brand-lockup" src="/brand-mark.svg" alt="ProofPort — Verify, Manage, Trade"/><button type="button" id="auth-back" class="btn small ghost" style="margin-left:auto">← Back</button></div>
       <h1 id="auth-title">Your supplier workspace.</h1>
       <p>Sign in to manage your business profile, private document vault and buyer-specific procurement checklists.</p>
       <form class="auth-form" id="auth-form">
@@ -752,7 +766,7 @@ tbody tr:hover td { background: #fafbff; }
   </section>
 <div class="app" hidden>
   <aside class="sidebar">
-    <div class="brand"><div class="brand-mark"><img src="/brand-mark.svg" alt="" aria-hidden="true"/></div><div><div class="brand-name">ProofPort</div><div class="brand-sub">VENDOR DOCUMENTS</div></div></div>
+    <div class="brand"><img class="brand-lockup sidebar-brand-lockup" src="/brand-mark-dark.svg" alt="ProofPort — Verify, Manage, Trade"/></div>
     <div class="nav-label">Workspace</div>
     <nav class="nav" aria-label="Main navigation">
       <button class="active" data-page="overview"><span class="nav-ico">◫</span>Overview</button>
