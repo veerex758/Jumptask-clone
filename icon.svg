@@ -1,7 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <rect x="2" y="2" width="44" height="44" rx="7" fill="#172538"/>
-  <rect x="10" y="10" width="28" height="28" rx="3" stroke="#f4f6f7" stroke-width="1.8"/>
-  <path d="M17 18h14" stroke="#91a5b8" stroke-width="2.5" stroke-linecap="square"/>
-  <path d="M17 24h14M17 30h9" stroke="#f4f6f7" stroke-width="2.1" stroke-linecap="square"/>
-  <path d="M13 15v18" stroke="#91a5b8" stroke-width="2.5"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none" role="img" aria-label="ProofPort">
+  <rect x="2" y="2" width="176" height="176" rx="34" fill="#172538"/>
+  <g transform="translate(11 19) scale(.98)">
+    <path d="
+M10 112
+V30
+C10 13 22 4 40 4
+H111
+C140 4 159 22 159 49
+C159 76 140 94 112 94
+H76
+C68 94 64 99 64 107
+V138
+L44 118
+V105
+C44 87 57 74 76 74
+H111
+C126 74 138 64 138 49
+C138 34 126 24 111 24
+H42
+C34 24 28 21 23 15
+Z
+M47 35
+H109
+C121 35 129 41 129 49
+C129 57 120 63 109 63
+H76
+C63 63 53 68 47 77
+Z" fill="#91a5b8" fill-rule="evenodd" clip-rule="evenodd"/>
+    <path d="M59 43H119M59 55H109M59 67H98" stroke="#f4f6f7" stroke-width="5.5" stroke-linecap="round"/>
+  </g>
 </svg>
