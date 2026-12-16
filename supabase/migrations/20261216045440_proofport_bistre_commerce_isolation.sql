@@ -1,33 +1,37 @@
--- ProofPort Bistre isolation: remove Commerce-only objects from the ProofPort project.
--- Scope was verified before application:
---   * all 16 public commerce_* tables contain zero rows;
---   * commerce_private contains only Commerce helper routines and an empty rate-limit table;
---   * no non-Commerce foreign keys, shared-table policies, triggers, cron jobs, or realtime publication entries depend on these objects;
---   * the Commerce Vercel project points to its separate active Commerce Supabase project.
--- Historical supabase_migrations rows are intentionally retained as immutable audit history.
-
 DO $$
 DECLARE
-  commerce_row_count bigint;
+  commerce_row_count bigint := 0;
+  current_count bigint;
+  commerce_table text;
 BEGIN
-  SELECT
-    (SELECT count(*) FROM public.commerce_audit_logs) +
-    (SELECT count(*) FROM public.commerce_customers) +
-    (SELECT count(*) FROM public.commerce_inventory_adjustments) +
-    (SELECT count(*) FROM public.commerce_inventory_levels) +
-    (SELECT count(*) FROM public.commerce_inventory_locations) +
-    (SELECT count(*) FROM public.commerce_order_addresses) +
-    (SELECT count(*) FROM public.commerce_order_items) +
-    (SELECT count(*) FROM public.commerce_orders) +
-    (SELECT count(*) FROM public.commerce_payment_attempts) +
-    (SELECT count(*) FROM public.commerce_payment_webhook_events) +
-    (SELECT count(*) FROM public.commerce_product_variants) +
-    (SELECT count(*) FROM public.commerce_products) +
-    (SELECT count(*) FROM public.commerce_sales_channels) +
-    (SELECT count(*) FROM public.commerce_stores) +
-    (SELECT count(*) FROM public.commerce_workspace_members) +
-    (SELECT count(*) FROM public.commerce_workspaces)
-  INTO commerce_row_count;
+  FOREACH commerce_table IN ARRAY ARRAY[
+    'commerce_audit_logs',
+    'commerce_customers',
+    'commerce_inventory_adjustments',
+    'commerce_inventory_levels',
+    'commerce_inventory_locations',
+    'commerce_order_addresses',
+    'commerce_order_items',
+    'commerce_orders',
+    'commerce_payment_attempts',
+    'commerce_payment_webhook_events',
+    'commerce_product_variants',
+    'commerce_products',
+    'commerce_sales_channels',
+    'commerce_stores',
+    'commerce_workspace_members',
+    'commerce_workspaces'
+  ] LOOP
+    -- The source migration also runs in isolated ProofPort-only databases,
+    -- where the Commerce tables were never created. Count only tables that
+    -- actually exist; the live Bistre database was separately audited and
+    -- contained all 16 empty Commerce tables before this migration ran.
+    IF to_regclass(format('public.%I', commerce_table)) IS NOT NULL THEN
+      EXECUTE format('SELECT count(*) FROM public.%I', commerce_table)
+        INTO current_count;
+      commerce_row_count := commerce_row_count + current_count;
+    END IF;
+  END LOOP;
 
   IF commerce_row_count <> 0 THEN
     RAISE EXCEPTION
