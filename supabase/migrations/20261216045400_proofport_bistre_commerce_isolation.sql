@@ -85,7 +85,7 @@ BEGIN
     FROM information_schema.tables
     WHERE table_schema = 'public'
       AND table_type = 'BASE TABLE'
-      AND table_name LIKE 'commerce\_%' ESCAPE '\\'
+      AND left(table_name, 9) = 'commerce_'
   ) THEN
     RAISE EXCEPTION 'Commerce tables remain in the ProofPort Bistre project';
   END IF;
@@ -101,7 +101,7 @@ BEGIN
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
-      AND p.proname LIKE 'commerce\_%' ESCAPE '\\'
+      AND left(p.proname, 9) = 'commerce_'
   ) THEN
     RAISE EXCEPTION 'Commerce RPCs remain in the ProofPort Bistre project';
   END IF;
