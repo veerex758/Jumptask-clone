@@ -1,5 +1,18 @@
 # ProofPort production-readiness report
 
+## Owner-approved pricing merged and verified — 17 December 2026
+
+- PR #10 (publish owner-approved prices) merged into `feature/proofport-foundation-2027-launch` as `775a255c1b0f28cedfa3a356540c7766653b84cd`.
+- The public Plans section now shows Supplier **₦4,900**, Business team **₦14,900**, and Consultant **₦24,900**, each per 30 days. It retains the **No live charges enabled** notice.
+- The latest Vercel Preview is **READY** at https://jumptask-clone-fh39bjamh-victor-35bc.vercel.app/ . Direct HTTP checks returned 200 for the page and both ProofPort wordmark assets; the page response contains all three approved prices and the no-live-charges notice. The stable branch alias https://jumptask-clone-git-feature-proofport-foundat-9bdfc0-victor-35bc.vercel.app/ also returned 200 and contains all three prices.
+- GitHub Actions run #557 (`50116805555`) passed both jobs on the PR source tree: dependency audit, all six Deno Edge Function checks, complete Playwright/application suite, isolated local Supabase migration rebuild, and rollback-only SQL regressions. The source tree is the same as the merged application commit.
+- Post-merge GitHub Actions run #559 (`50117299854`) was in progress when this report was written; it is a second verification of the merged commit.
+- Supabase catalogue rows already matched these owner-confirmed prices; no catalogue, subscription, payment-attempt or webhook data was changed.
+
+PR #10 did not deploy or alter the hosted Paystack function, and no real payment or Production promotion was performed. The hosted `paystack-initialize` is still v5; the source-side fail-closed guard remains undeployed. Test credentials/mode, webhook secret verification, sandbox transaction/replay/reconciliation, and a separately authorised function rollout remain open.
+
+---
+
 ## Owner pricing approval update — 17 December 2026
 
 The owner has explicitly confirmed the three existing NGN catalogue prices:
@@ -75,9 +88,9 @@ Owner approval of the prices was confirmed on 17 December 2026. Live-payment/pro
 | 4. Advanced product workflows | **IMPLEMENTED/PARTIAL** | Vendor Passport, reports, renewal planner, notifications, CSV/ZIP portability and AI assistant exist. Real AI provider acceptance, email scheduling/provider delivery, cloud restore drill and complete report export acceptance remain. |
 | 5. Commercial systems | **PARTIAL; PROVIDER ACCEPTANCE REQUIRED** | Owner has confirmed the active 30-day NGN prices. Paystack gate is in source but not deployed; test credentials/mode, sandbox transaction, webhook/replay/reconciliation, and recovery scheduling remain open. |
 | 6. Security and privacy | **PARTIAL** | RLS/private storage and several hardening controls are present. Malware scanning, leaked-password protection (plan-limited), deletion/retention policy, independent review and legal/privacy/support content remain. |
-| 7. Automated QA | **CI GREEN ON MERGED SOURCE TREE** | GitHub Actions run #547 passed dependency audit, all six Deno checks, full Playwright/app suite, migration rebuild and rollback-only SQL regressions on the same source tree now merged into the feature branch. |
-| 8. User experience | **DESIGN INTEGRATED; PREVIEW VERIFIED** | PR #7 visual/brand refresh is merged. Latest Preview page and both wordmark assets return HTTP 200; real physical Android-device acceptance remains open. |
-| 9. Preview deployment | **READY; HTTP CHECKS PASSED** | Latest feature-branch Preview deployment is READY at commit `b94b6817eca9193193166131fc1fe9be72ebce6f`; page and wordmark assets return HTTP 200. Preview only; no Production promotion. |
+| 7. Automated QA | **PR CI GREEN; POST-MERGE CHECK RUNNING** | GitHub Actions run #557 passed dependency audit, all six Deno checks, full Playwright/app suite, isolated migration rebuild and rollback-only SQL regressions. Post-merge run #559 was still in progress. |
+| 8. User experience | **DESIGN AND PRICING PUBLISHED; PREVIEW VERIFIED** | PR #7 brand refresh and PR #10 approved pricing are merged. Preview returns HTTP 200 and visibly shows the three 30-day prices plus no-live-charges notice; physical Android-device acceptance remains open. |
+| 9. Preview deployment | **READY; HTTP CHECKS PASSED** | Latest feature-branch Preview is READY at commit `775a255c1b0f28cedfa3a356540c7766653b84cd`; page, both wordmarks and public pricing copy verified by HTTP. Preview only; no Production promotion. |
 | 10. Production readiness | **NO-GO** | External configuration, owner approvals, customer acceptance, security review and recovery/operations evidence remain outstanding. |
 
 ### Release decision
