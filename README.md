@@ -99,9 +99,17 @@ In the Supabase Dashboard for the ProofPort project, open **Edge Functions → S
 
 Supabase injects its own Supabase API keys into Edge Functions; do not create new secrets with the reserved `SUPABASE_` prefix. Edge Function secrets are configured in the Supabase Dashboard or by the Supabase CLI. See [Supabase Edge Function secrets](https://supabase.com/docs/guides/functions/secrets).
 
-### Set approved plan prices
+### Owner-approved plan prices
 
-Paid plans in `public.proofport_plan_catalog` are seeded with `amount_minor = NULL` and `is_active = false`. This is intentional: checkout stays disabled until the business owner approves each NGN price. Paystack amounts are stored in the smallest currency unit (kobo). Do not activate the plans using sample amounts. After the final NGN prices and billing periods are agreed, update the catalogue from an authorised database session.
+The owner confirmed the live catalogue prices on 17 December 2026. The designated ProofPort Bistre catalogue already contains these active 30-day plans; no database mutation was needed:
+
+| Plan | Approved price | `amount_minor` (kobo) |
+|---|---:|---:|
+| Supplier | ₦4,900 | 490000 |
+| Business team | ₦14,900 | 1490000 |
+| Consultant | ₦24,900 | 2490000 |
+
+Do not change the production catalogue during sandbox testing. Keep checkout disabled until Paystack test-mode credentials, webhook verification and reconciliation acceptance pass. Never use a live Paystack secret in the Preview test flow.
 
 ### Configure Paystack
 
