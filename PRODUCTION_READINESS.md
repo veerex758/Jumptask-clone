@@ -1,5 +1,24 @@
 # ProofPort production-readiness report
 
+## Post-merge verification update — 17 December 2026
+
+This section supersedes earlier 17 December statements below wherever they say the latest Preview, full CI, or UI merge is still pending.
+
+- PR #7 (approved responsive visual identity) merged into `feature/proofport-foundation-2027-launch` as `948985dbc2b74fc41aeb6f00368ccb6a4335ab3a`.
+- PR #9 (fail-closed paid checkout guard, public SVG asset fix, and audit corrections) merged into the same feature branch as `b94b6817eca9193193166131fc1fe9be72ebce6f`.
+- Latest feature-branch Vercel Preview: **READY**, deployment `dpl_C3JprxUrNqoDkXhenK9zPxb1RZ4N`. Branch Preview: https://jumptask-clone-git-feature-proofport-foundat-9bdfc0-victor-35bc.vercel.app/ . Direct deployment: https://jumptask-clone-gb9gulsih-victor-35bc.vercel.app/ .
+- Live HTTP checks on the latest Preview returned 200 for the application page, `/brand-mark.svg`, and `/brand-mark-dark.svg`. Vite rewrites the favicon to its hashed `/assets/icon-DE_Ln52-.svg` path.
+- GitHub Actions ProofPort checks run #547 (`50110279112`) completed successfully on PR #9 head `1ada3709f736b5a26e49be4425c09c9c0cd8d6fd`: dependency security audit, Deno type-check of all six Edge Functions, Playwright browser installation and complete application test suite, plus an isolated local Supabase stack rebuilt from committed migrations and rollback-only SQL regressions. This checks the same source tree now merged at `b94b6817eca9193193166131fc1fe9be72ebce6f`.
+- The local syntax/unit/build run also passed: `npm run check`, 84/84 Node unit tests, and `npm run build`. The CI app job is the authoritative full browser-suite evidence.
+- The live Supabase Security Advisor still reports two WARN findings for the intentionally callable `SECURITY DEFINER` functions `proofport_create_workspace` and `proofport_set_requirement_review`, plus leaked-password protection disabled. The two RPC findings require continued source/permission review; do not revoke these RPCs blindly because they support owner workspace creation and audited requirement review. Performance Advisor reports 23 INFO-level unused-index observations; do not drop indexes solely from this snapshot.
+- The active daily `proofport-expiry-notification-worker` last ran successfully at 07:15 UTC on 17 December 2026. There is still no scheduled Paystack-recovery or email-delivery worker; `pg_net` is not installed.
+- The source checkout guard is merged, but the hosted `paystack-initialize` Edge Function remains v5. The guard is **not active in the hosted function** until an authorised function deployment occurs. The three paid catalogue rows remain active, with one existing active Supplier subscription and one succeeded Paystack attempt; provider mode and owner price approval remain unknown. Preserve all existing payment/subscription records.
+
+No Production deployment or alias promotion, hosted Edge Function deployment, plan-catalogue mutation, customer-data change, real payment, or email send was performed.
+
+---
+
+
 ## Current verification addendum — 17 December 2026
 
 This addendum supersedes older snapshots below wherever they conflict. It records the state verified during the 17 December review; historical notes are retained as an audit trail.
@@ -46,9 +65,9 @@ Because owner approval of those prices and live-payment settings is not evidence
 | 4. Advanced product workflows | **IMPLEMENTED/PARTIAL** | Vendor Passport, reports, renewal planner, notifications, CSV/ZIP portability and AI assistant exist. Real AI provider acceptance, email scheduling/provider delivery, cloud restore drill and complete report export acceptance remain. |
 | 5. Commercial systems | **PARTIAL; OWNER APPROVAL REQUIRED** | Paystack source, webhook ledger and recovery worker exist. Paid plan rows are active but price approval is unverified; checkout safety guard is source-only; Paystack mode/sandbox reconciliation and scheduled recovery remain open. |
 | 6. Security and privacy | **PARTIAL** | RLS/private storage and several hardening controls are present. Malware scanning, leaked-password protection (plan-limited), deletion/retention policy, independent review and legal/privacy/support content remain. |
-| 7. Automated QA | **CI GREEN ON PREVIOUS HEAD; CURRENT HEAD RECHECK REQUIRED** | Previous full CI and database regression suite passed. Current local syntax, 84 unit tests and build pass; current merged head still needs full CI/browser/DB validation. |
-| 8. User experience | **DESIGN INTEGRATED; PREVIEW ACCEPTANCE OPEN** | Approved visual/brand refresh is merged locally. Verify actual latest Preview on desktop and Android-sized screens after deployment. |
-| 9. Preview deployment | **PREVIOUS HEAD READY; CURRENT HEAD PENDING** | Prior Preview returned HTTP 200. Build and verify a Preview from the updated working branch; do not promote to Production. |
+| 7. Automated QA | **CI GREEN ON MERGED SOURCE TREE** | GitHub Actions run #547 passed dependency audit, all six Deno checks, full Playwright/app suite, migration rebuild and rollback-only SQL regressions on the same source tree now merged into the feature branch. |
+| 8. User experience | **DESIGN INTEGRATED; PREVIEW VERIFIED** | PR #7 visual/brand refresh is merged. Latest Preview page and both wordmark assets return HTTP 200; real physical Android-device acceptance remains open. |
+| 9. Preview deployment | **READY; HTTP CHECKS PASSED** | Latest feature-branch Preview deployment is READY at commit `b94b6817eca9193193166131fc1fe9be72ebce6f`; page and wordmark assets return HTTP 200. Preview only; no Production promotion. |
 | 10. Production readiness | **NO-GO** | External configuration, owner approvals, customer acceptance, security review and recovery/operations evidence remain outstanding. |
 
 ### Release decision
