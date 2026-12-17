@@ -82,7 +82,7 @@ The 1 January 2027 target is a controlled pilot target only. Production remains 
 
 ## 0.6.0 provider configuration and checkout verification
 
-The current branch uses Groq as the active AI provider; the OpenAI API integration is on hold and receives no requests. Paystack checkout remains deliberately fail-closed while credentials or approved prices are absent.
+The current branch uses Groq as the active AI provider; the OpenAI API integration is on hold and receives no requests. The Supplier, Business team and Consultant prices have been confirmed by the owner and are published. Paystack checkout remains fail-closed until test-mode credentials, webhook verification and sandbox acceptance are complete.
 
 ### Configure Supabase Edge Function secrets
 
