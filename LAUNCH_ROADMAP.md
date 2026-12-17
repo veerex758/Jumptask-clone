@@ -1,12 +1,17 @@
 # ProofPort — 1 January 2027 launch roadmap
 
+## Owner pricing approval update — 17 December 2026
+
+The owner has explicitly approved the existing 30-day NGN prices: Supplier ₦4,900; Business team ₦14,900; Consultant ₦24,900. The live catalogue already reflects these active prices; no database or subscription/payment records were changed. Pricing approval is complete. Paystack provider configuration and sandbox acceptance remain open, so no live charges may be taken yet.
+
+
 ## Post-merge verification update — 17 December 2026
 
 PR #7 (visual identity) and PR #9 (billing approval guard and audit corrections) are merged into `feature/proofport-foundation-2027-launch`. Current feature-branch HEAD (including documentation-only status updates): `1482f92c47d1717dec8836de4445c0f74bc49e75`. The current application source tree is `b94b6817eca9193193166131fc1fe9be72ebce6f`.
 
 GitHub Actions run #547 passed the full app/Playwright suite, Deno checks and dependency audit, as well as the isolated local Supabase migration rebuild and rollback-only SQL regressions. The latest Vercel Preview for the feature branch is **READY** at https://jumptask-clone-git-feature-proofport-foundat-9bdfc0-victor-35bc.vercel.app/; the page and both ProofPort wordmark assets return HTTP 200. This is a Preview deployment only.
 
-The source-side Paystack checkout approval gate is merged but not deployed to the hosted Supabase function; the live initializer remains v5. The catalogue still has three active paid plan rows, an existing active Supplier subscription and a successful Paystack attempt. The mode of that payment and owner approval of the prices are unknown. Do not enable new paid checkout or perform charges until the owner confirms pricing/provider mode and an authorised backend rollout is completed.
+The source-side Paystack checkout approval gate is merged but not deployed to the hosted Supabase function; the live initializer remains v5. The catalogue still has three active paid plan rows, an existing active Supplier subscription and a successful Paystack attempt. The mode of that payment remains unknown; the owner has since confirmed all three active prices. Do not enable new paid checkout or perform charges until the owner confirms pricing/provider mode and an authorised backend rollout is completed.
 
 The daily expiry-notification worker is active and its latest run succeeded. Paystack recovery and email-delivery workers remain unscheduled; real Auth email, Groq request, Resend email, cloud restore drill, malware scanning, legal/support identity, retention/deletion policy, independent security review, real multi-account/device acceptance and customer pilots remain open.
 
