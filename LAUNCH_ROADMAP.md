@@ -2,14 +2,14 @@
 
 ## Owner pricing approval update — 17 December 2026
 
-The owner has explicitly approved the existing 30-day NGN prices: Supplier ₦4,900; Business team ₦14,900; Consultant ₦24,900. The live catalogue already reflects these active prices; no database or subscription/payment records were changed. Pricing approval is complete. Paystack provider configuration and sandbox acceptance remain open, so no live charges may be taken yet.
+The owner has explicitly approved the existing 30-day NGN prices: Supplier ₦4,900; Business team ₦14,900; Consultant ₦24,900. PR #10 merged the public pricing display and updated test assertions into the feature branch. The live catalogue already reflects these active prices; no database or subscription/payment records were changed. Pricing approval is complete. Paystack provider configuration and sandbox acceptance remain open, so no live charges may be taken yet.
 
 
 ## Post-merge verification update — 17 December 2026
 
-PR #7 (visual identity) and PR #9 (billing approval guard and audit corrections) are merged into `feature/proofport-foundation-2027-launch`. Current feature-branch HEAD (including documentation-only status updates): `1482f92c47d1717dec8836de4445c0f74bc49e75`. The current application source tree is `b94b6817eca9193193166131fc1fe9be72ebce6f`.
+PR #7 (visual identity) and PR #9 (billing approval guard and audit corrections) are merged into `feature/proofport-foundation-2027-launch`. Current feature-branch HEAD: `775a255c1b0f28cedfa3a356540c7766653b84cd`.
 
-GitHub Actions run #547 passed the full app/Playwright suite, Deno checks and dependency audit, as well as the isolated local Supabase migration rebuild and rollback-only SQL regressions. The latest Vercel Preview for the feature branch is **READY** at https://jumptask-clone-git-feature-proofport-foundat-9bdfc0-victor-35bc.vercel.app/; the page and both ProofPort wordmark assets return HTTP 200. This is a Preview deployment only.
+GitHub Actions run #547 passed the full app/Playwright suite, Deno checks and dependency audit, as well as the isolated local Supabase migration rebuild and rollback-only SQL regressions. The latest Vercel Preview for the feature branch is **READY** at https://jumptask-clone-fh39bjamh-victor-35bc.vercel.app/; the page and both ProofPort wordmark assets return HTTP 200. The page also displays the owner-approved prices (₦4,900, ₦14,900 and ₦24,900 per 30 days) and the no-live-charges notice. This is a Preview deployment only.
 
 The source-side Paystack checkout approval gate is merged but not deployed to the hosted Supabase function; the live initializer remains v5. The catalogue still has three active paid plan rows, an existing active Supplier subscription and a successful Paystack attempt. The mode of that payment remains unknown; the owner has since confirmed all three active prices. Owner price approval is complete. Do not enable live paid checkout or perform charges until provider mode, webhook verification, sandbox replay/reconciliation and an authorised backend rollout are completed.
 
