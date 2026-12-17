@@ -5,10 +5,10 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 ## Before enabling provider-backed features
 
 - [ ] In Supabase Edge Function Secrets, add `GROQ_API_KEY` and optionally `GROQ_MODEL=openai/gpt-oss-120b`.
-- [ ] Add Paystack test credentials as `PAYSTACK_SECRET_KEY=sk_test_...`, `PAYSTACK_WEBHOOK_SECRET=whsec_...`, and `PAYSTACK_MODE=test`.
+- [ ] Add Paystack test credentials as `PAYSTACK_SECRET_KEY=sk_test_...`, `PAYSTACK_WEBHOOK_SECRET=whsec_...`, and `PAYSTACK_MODE=test`. Never use `sk_live_...` in the Preview test flow.
 - [ ] Add an HTTPS `PAYSTACK_CALLBACK_URL` on the Preview host if a fixed callback is required.
 - [ ] In Paystack's API configuration, set the webhook URL to `https://cszkhqmdfvhvyxfqpcyv.supabase.co/functions/v1/paystack-webhook`.
-- [ ] In `public.proofport_plan_catalog`, set the approved NGN price in kobo and activate only the plan being tested. Keep all other plans inactive.
+- [x] Owner-approved production prices are already active in the ProofPort catalogue: Supplier ₦4,900, Business team ₦14,900, Consultant ₦24,900; all are 30-day plans. Do not mutate production catalogue rows for sandbox testing.
 - [ ] Confirm Supabase Auth email confirmation and redirect URLs are set for the Preview URL.
 - [ ] Enable leaked-password protection in Supabase Auth security settings.
 - [ ] Do not copy provider secrets into GitHub, Vercel `VITE_*` variables, browser storage, or chat messages.
@@ -25,8 +25,8 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 
 ## Paystack test-mode acceptance
 
-- [ ] Confirm the plan screen disables inactive/empty-price plans.
-- [ ] Configure one approved test amount in NGN kobo and activate only that plan.
+- [ ] Confirm the plan screen displays the three owner-approved 30-day prices and still rejects inactive/empty-price plans.
+- [ ] Use the approved catalogue amount with `PAYSTACK_MODE=test` and a `sk_test_...` key in the dedicated Preview test flow. Do not change the live catalogue.
 - [ ] Sign in as the workspace owner/admin and initialize checkout. Confirm the browser receives only Paystack's hosted HTTPS checkout URL.
 - [ ] Complete a Paystack test payment. Confirm the return URL alone leaves the plan pending until server verification/webhook processing.
 - [ ] Confirm the webhook accepts a valid, fresh `Paystack-Signature` and rejects a missing, altered, malformed, or stale signature.
@@ -47,7 +47,7 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 ## Explicit not-yet-live items
 
 - Real Groq responses remain unverified until the secret is set and a signed-in test request is made. OpenAI is intentionally not called; its integration is on hold.
-- Real Paystack API checkout and webhook delivery remain unverified until test credentials and approved prices are configured.
+- Owner-approved prices are confirmed and published. Real Paystack API checkout and webhook delivery remain unverified until test credentials, the fail-closed gate and sandbox acceptance are complete.
 - Recurring automatic billing, refunds, invoices, cancellation, and tax receipts are not in this integration.
 - Production deployment remains a separately approved action.
 
@@ -115,7 +115,7 @@ The database regression for these controls passed using synthetic rows and rollb
 ## Public Help Centre acceptance
 
 - [ ] Check the public FAQ accurately describes document matching, Passport status, consultant access, file restrictions, notifications, AI scope and payment status.
-- [ ] Confirm Plans says no published price or live charge is enabled before plan activation.
+- [ ] Confirm Plans displays Supplier ₦4,900, Business team ₦14,900 and Consultant ₦24,900 per 30 days, while clearly stating that no live charges are enabled.
 - [ ] Confirm signed-in Help & Support shortcuts open the profile/settings, evidence vault, buyer checklists and Vendor Passport pages.
 - [ ] Publish a real operator identity, reviewed Privacy Policy/Terms, and staffed support contact before commercial launch. The current app intentionally does not invent these details; a support mailbox and formal response process remain unconfigured.
 
