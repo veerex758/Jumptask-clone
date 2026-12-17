@@ -8,6 +8,7 @@ Use only a dedicated Preview/test environment. Do not run these steps against pr
 - [ ] Add Paystack test credentials as `PAYSTACK_SECRET_KEY=sk_test_...`, `PAYSTACK_WEBHOOK_SECRET=whsec_...`, and `PAYSTACK_MODE=test`. Never use `sk_live_...` in the Preview test flow.
 - [ ] Add an HTTPS `PAYSTACK_CALLBACK_URL` on the Preview host if a fixed callback is required.
 - [ ] In Paystack's API configuration, set the webhook URL to `https://cszkhqmdfvhvyxfqpcyv.supabase.co/functions/v1/paystack-webhook`.
+- [ ] Only after confirming `PAYSTACK_SECRET_KEY` is a test key and `PAYSTACK_MODE=test`, set `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` in Supabase Edge Function Secrets for sandbox acceptance. Keep the flag unset/false for live charging until a separate production release authorisation.
 - [x] Owner-approved production prices are already active in the ProofPort catalogue: Supplier ₦4,900, Business team ₦14,900, Consultant ₦24,900; all are 30-day plans. Do not mutate production catalogue rows for sandbox testing.
 - [ ] Confirm Supabase Auth email confirmation and redirect URLs are set for the Preview URL.
 - [ ] Enable leaked-password protection in Supabase Auth security settings.
