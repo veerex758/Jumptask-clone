@@ -2,9 +2,9 @@
 
 ## Post-merge verification update — 17 December 2026
 
-PR #7 (visual identity) and PR #9 (billing approval guard and audit corrections) are merged into `feature/proofport-foundation-2027-launch`. Current feature-branch commit: `b94b6817eca9193193166131fc1fe9be72ebce6f`.
+PR #7 (visual identity) and PR #9 (billing approval guard and audit corrections) are merged into `feature/proofport-foundation-2027-launch`. Current feature-branch HEAD (including documentation-only status updates): `1482f92c47d1717dec8836de4445c0f74bc49e75`. The current application source tree is `b94b6817eca9193193166131fc1fe9be72ebce6f`.
 
-GitHub Actions run #547 passed the full app/Playwright suite, Deno checks and dependency audit, as well as the isolated local Supabase migration rebuild and rollback-only SQL regressions. The latest Vercel Preview for the feature branch is **READY**; the page and both ProofPort wordmark assets return HTTP 200. This is a Preview deployment only.
+GitHub Actions run #547 passed the full app/Playwright suite, Deno checks and dependency audit, as well as the isolated local Supabase migration rebuild and rollback-only SQL regressions. The latest Vercel Preview for the feature branch is **READY** at https://jumptask-clone-honsruhit-victor-35bc.vercel.app/; the page and both ProofPort wordmark assets return HTTP 200. This is a Preview deployment only.
 
 The source-side Paystack checkout approval gate is merged but not deployed to the hosted Supabase function; the live initializer remains v5. The catalogue still has three active paid plan rows, an existing active Supplier subscription and a successful Paystack attempt. The mode of that payment and owner approval of the prices are unknown. Do not enable new paid checkout or perform charges until the owner confirms pricing/provider mode and an authorised backend rollout is completed.
 
