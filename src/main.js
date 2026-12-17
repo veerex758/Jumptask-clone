@@ -71,7 +71,14 @@ function showAuth(mode = 'signin') {
   authScreen.hidden = false;
   modeSelect.value = mode;
   setMode();
-  document.querySelector('#auth-email').focus();
+  const configured = Boolean(supabaseUrl && supabasePublishableKey);
+  submitButton.disabled = !configured;
+  if (!configured) {
+    showMessage('Account access is unavailable in this preview. You can still explore ProofPort; sign-in and account creation require a configured environment.');
+  } else {
+    showMessage('');
+    document.querySelector('#auth-email').focus();
+  }
 }
 document.querySelector('#marketing-sign-in')?.addEventListener('click', () => showAuth('signin'));
 document.querySelector('#marketing-start')?.addEventListener('click', () => showAuth('signup'));
@@ -80,9 +87,10 @@ document.querySelector('#marketing-start-bottom')?.addEventListener('click', () 
 document.querySelector('#auth-back')?.addEventListener('click', () => { authScreen.hidden = true; marketingScreen.hidden = false; });
 
 if (!supabaseUrl || !supabasePublishableKey) {
-  showMessage('The application is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to the local environment.', true);
-  marketingScreen.hidden = true;
-  authScreen.hidden = false;
+  // Keep the public product site available in unconfigured local/preview builds.
+  // Authentication is clearly disabled until the environment is configured.
+  marketingScreen.hidden = false;
+  authScreen.hidden = true;
   appShell.hidden = true;
 } else {
   const supabase = createClient(supabaseUrl, supabasePublishableKey, {
