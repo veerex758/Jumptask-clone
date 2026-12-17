@@ -1,5 +1,14 @@
 # ProofPort — 1 January 2027 launch roadmap
 
+## Stage reconciliation — 17 December 2026
+
+The repository and infrastructure audit is complete. The approved identity and responsive UI refresh has been integrated into the working feature branch. The hosted Bistre database is now verified as ProofPort-only: the Commerce tables/RPCs/private schema are absent, ProofPort public tables have RLS enabled, and its document bucket is private. The working branch's previous full CI run and isolated database regression job passed; the new merged head still needs a fresh CI run and Preview verification.
+
+The product workflows are substantially implemented, but ProofPort is **not launch-ready**. Open gates are real Auth email acceptance; Groq provider acceptance; scheduled Paystack recovery and notification-email delivery; an owner-approved billing price/mode and rollout of the new fail-closed checkout guard; malware scanning; policy/legal/support content; account deletion and retention; a cloud restore drill; monitoring and incident response; independent security review; real two-account and consultant access testing; mobile-device acceptance; and customer interviews/pilots.
+
+The live plan catalogue currently contains three paid NGN plans marked active and one active Supplier subscription plus a successful Paystack attempt record. The payment mode is not verified by the metadata inspected. Preserve existing records; do not enable new paid checkout or charge customers until the owner confirms pricing and payment configuration. The checkout guard is source-only until a separately authorised Edge Function deployment.
+
+
 ## Product
 
 A vendor-owned supplier document wallet for Nigerian SMEs and contractors that repeatedly prepare onboarding and procurement documentation.

@@ -30,7 +30,7 @@
 | 20261211210048_proofport_workspace_activity_notifications.sql | Workspace activity notifications, per-user in-app preferences, event triggers and expiry-worker preference filtering |
 | 20261211210546_proofport_notification_preferences_user_idx.sql | Index notification preference Auth user foreign key |
 
-The Supabase project is shared at the database-project level with a separate commerce_* model. ProofPort migrations and worker code only modify ProofPort tables, the existing documents table and ProofPort's private storage bucket. No commerce_* tables or functions are included in this lifecycle work.
+The designated Supabase project is the ProofPort Bistre project. On 16 December 2026, the guarded `proofport_bistre_commerce_isolation` migration removed the empty Commerce-only tables, public RPC wrappers and `commerce_private` schema after checking that the named Commerce tables contained no rows. A follow-up live catalog query confirmed zero `commerce_*` public tables, zero Commerce public RPCs and no `commerce_private` schema. Commerce remains on its separate Supabase project; historical migration-ledger entries are retained for audit history.
 
 ## Verification evidence
 

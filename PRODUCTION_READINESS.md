@@ -1,5 +1,62 @@
 # ProofPort production-readiness report
 
+## Current verification addendum — 17 December 2026
+
+This addendum supersedes older snapshots below wherever they conflict. It records the state verified during the 17 December review; historical notes are retained as an audit trail.
+
+### Project and deployment boundary
+
+- Repository: `veerex758/Jumptask-clone`.
+- Working branch: `feature/proofport-foundation-2027-launch`.
+- Design/brand refresh from the approved `design/proofport-premium-ui-20261214` branch has been merged locally into the working branch. The new ProofPort SVG wordmarks and favicon are included. The merge is not a Production promotion.
+- Supabase: `supabase-bistre-mirror` (`cszkhqmdfvhvyxfqpcyv`), status `ACTIVE_HEALTHY`.
+- The latest Vercel Preview before the current local changes was `READY` at commit `68c208a8eda2955322da9a00bafaade9e5ac46fc` and returned HTTP 200. The current local branch now contains the design merge and a billing safety change; a new Preview build and its browser acceptance are still required after the branch push.
+- Production remains locked. No Production deployment, alias promotion, real-money transaction, database reset, or destructive data operation was performed during this review.
+
+### Hosted Supabase isolation and security observations
+
+The hosted database was checked directly after migration `20261216045440_proofport_bistre_commerce_isolation`:
+
+- Zero `public.commerce_*` tables, zero Commerce public RPCs, and no `commerce_private` schema remain in the ProofPort project.
+- The public schema contains 24 ProofPort tables; every one reported Row Level Security enabled.
+- `proofport-documents` is the only application Storage bucket observed. It is private, has a 10 MiB limit, and allows PDF, JPEG, PNG, DOCX, XLSX and CSV MIME types. The inspected policies scope document access to workspace membership and restrict deletion to workspace owners/admins.
+- Six ProofPort Edge Functions report `ACTIVE`: `procurement-assistant` v11, `paystack-webhook` v6, `proofport-manage-members` v4, `paystack-initialize` v5, `paystack-webhook-recovery` v1 and `proofport-email-delivery` v1.
+- `pg_cron` and `supabase_vault` are installed; `pg_net` is not. The only ProofPort cron job observed is `proofport-expiry-notification-worker` (active, daily). No scheduled Paystack recovery or email-delivery job was observed. The Vault secret-name query returned no ProofPort/Groq/Paystack/Resend entries; this does not inspect Supabase Edge Function secrets.
+
+### Billing safety finding
+
+The live `proofport_plan_catalog` currently has three paid NGN plans marked `is_active=true` (Supplier ₦4,900, Business team ₦14,900, Consultant ₦24,900, each 30 days). The hosted database also contains one active Supplier subscription and one successful Paystack payment-attempt record. The safe metadata inspected here does not identify whether that payment was test-mode or live-mode. Existing subscription, payment-attempt and webhook records were not modified.
+
+Because owner approval of those prices and live-payment settings is not evidenced in the current project record, a new fail-closed guard has been added to the working source: `paystack-initialize` now requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` before it can create a new checkout attempt. Missing or ambiguous values remain disabled. This source change is **not yet deployed** to the hosted Edge Function; the currently deployed version is still v5. Do not treat the guard as effective in the hosted environment until the owner authorises and the updated function is deployed. Do not enable the flag until pricing and payment mode are explicitly approved. Existing paid subscription records remain unchanged.
+
+### Verification results
+
+- Local after merging the design work and adding the billing guard: JavaScript syntax checks passed; all 84 Node unit tests passed; Vite production build passed.
+- `npm run test:all` was started locally but the browser stage could not run because this disposable shell did not have the Python Playwright package/browser installed. This is an environment limitation, not a passing result.
+- GitHub Actions for the previous remote branch head `68c208a8eda2955322da9a00bafaade9e5ac46fc` passed both jobs: the application job completed dependency audit, Deno type checks for all six Edge Functions, Playwright browser install and the complete automated test suite; the database job rebuilt an isolated local Supabase database from migrations and passed rollback-only SQL regressions. That result predates the local design merge and billing-guard changes; CI must run again on the pushed working head.
+- Current Vercel Preview verification is for the previous head only. The updated merged branch needs its own Preview deployment and desktop/mobile browser acceptance.
+
+### Product-stage status at this review
+
+| Stage | Status | Current evidence / remaining work |
+|---|---|---|
+| 1. Repository and architecture audit | **COMPLETE** | Correct repository, branch, Supabase project, Vercel project, migration ledger, hosted schema, functions and existing tests inspected. |
+| 2. Database foundation and tenant isolation | **IMPLEMENTED; SECURITY ACCEPTANCE OPEN** | Hosted Commerce separation and RLS/private Storage are verified. Repeat live two-account and consultant boundary tests with controlled accounts; retain independent security review. |
+| 3. Core product workflows | **IMPLEMENTED; CUSTOMER ACCEPTANCE OPEN** | Onboarding, workspace/business profiles, private vault, expiry lifecycle, checklists, requirement matching and readiness calculations exist with automated coverage. Real Auth/email and dummy-file app acceptance remain. |
+| 4. Advanced product workflows | **IMPLEMENTED/PARTIAL** | Vendor Passport, reports, renewal planner, notifications, CSV/ZIP portability and AI assistant exist. Real AI provider acceptance, email scheduling/provider delivery, cloud restore drill and complete report export acceptance remain. |
+| 5. Commercial systems | **PARTIAL; OWNER APPROVAL REQUIRED** | Paystack source, webhook ledger and recovery worker exist. Paid plan rows are active but price approval is unverified; checkout safety guard is source-only; Paystack mode/sandbox reconciliation and scheduled recovery remain open. |
+| 6. Security and privacy | **PARTIAL** | RLS/private storage and several hardening controls are present. Malware scanning, leaked-password protection (plan-limited), deletion/retention policy, independent review and legal/privacy/support content remain. |
+| 7. Automated QA | **CI GREEN ON PREVIOUS HEAD; CURRENT HEAD RECHECK REQUIRED** | Previous full CI and database regression suite passed. Current local syntax, 84 unit tests and build pass; current merged head still needs full CI/browser/DB validation. |
+| 8. User experience | **DESIGN INTEGRATED; PREVIEW ACCEPTANCE OPEN** | Approved visual/brand refresh is merged locally. Verify actual latest Preview on desktop and Android-sized screens after deployment. |
+| 9. Preview deployment | **PREVIOUS HEAD READY; CURRENT HEAD PENDING** | Prior Preview returned HTTP 200. Build and verify a Preview from the updated working branch; do not promote to Production. |
+| 10. Production readiness | **NO-GO** | External configuration, owner approvals, customer acceptance, security review and recovery/operations evidence remain outstanding. |
+
+### Release decision
+
+**NO-GO for public/commercial launch.** Preserve the existing subscription and payment history. Do not make real charges, enable paid checkout, schedule external delivery workers, deploy the new billing guard to the shared hosted project, or promote Production until the owner explicitly approves the relevant prices/provider configuration and the release gates are demonstrated.
+
+---
+
 **Assessment date:** 13 December 2026
 **Repository:** `veerex758/Jumptask-clone`  
 **Current work branch:** `feature/proofport-foundation-2027-launch`
@@ -13,7 +70,7 @@ ProofPort has a substantial working SaaS foundation: authenticated workspaces, d
 
 It is **not ready for an unrestricted commercial launch or for sensitive customer documents**. The most important remaining gates are real Auth email delivery, malware scanning, independent security review, real backup/recovery drills, monitoring and support ownership, approved pricing and provider credentials, scheduled payment-webhook recovery, real provider configuration, and real-device/customer acceptance.
 
-The connected Supabase project is shared at the infrastructure level with the Commerce model. This work changed only ProofPort-owned code and database objects; the only hosted schema change here was three additive indexes on ProofPort AI-message and notification-delivery tables. No Commerce or Aivanta product code, tables or data were changed.
+The ProofPort database historically shared an infrastructure project with an unused Commerce schema. The 16 December 2026 ProofPort-only isolation migration removed the empty Commerce objects after its row-count guard; the 17 December live catalog check found zero Commerce public tables/RPCs and no `commerce_private` schema. Commerce remains in its separate Supabase project. No Aivanta code or data was changed.
 
 ## Current delivery record
 
@@ -58,8 +115,8 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Owner/admin backup restore | **IMPLEMENTED; CLOUD RECOVERY DRILL OPEN** | Merges into active workspace, regenerates document IDs, replaces profile, leaves existing records in place. Not a substitute for a full disaster-recovery backup. |
 | AI assistant | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Authenticated server-side Groq function, workspace metadata context, usage accounting/quota. Real answers require `GROQ_API_KEY`; current assistant does not read original document contents. |
 | AI quota | **IMPLEMENTED AND TESTED** | Atomic quota of 20 requests per user/workspace/hour. |
-| Subscription catalogue | **PARTIAL / FAIL-CLOSED** | Supplier, Business Team and Consultant plans have no approved prices and remain inactive. |
-| Paystack checkout | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Server-side initialization and API verification code exists. Test credentials and owner-approved plan prices are absent; no live charge was made. |
+| Subscription catalogue | **OWNER APPROVAL REQUIRED** | Current hosted rows mark Supplier, Business Team and Consultant as active with NGN prices; owner approval is not evidenced. One active Supplier subscription and one successful Paystack attempt record exist. Preserve history; do not infer test/live mode from these records. |
+| Paystack checkout | **IMPLEMENTED; SAFETY ROLLOUT REQUIRED** | Hosted initializer v5 is active. The working source now requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` before new checkout; this guard is not deployed yet. Provider mode and price approval remain unverified. |
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
 | Durable webhook queue / retries / DLQ / replay | **IMPLEMENTED; LIVE SCHEDULING AND PROVIDER ACCEPTANCE OPEN** | Signed receipt ledger, deduplication, bounded retries, terminal failure, lease recovery and operator replay are covered by SQL regressions. Paystack webhook v6 and recovery worker v1 are active in Supabase; the recovery worker uses `@supabase/server` secret-key authentication. No recovery schedule was created, Paystack secrets were not runtime-verified, and sandbox reconciliation has not been tested. |
