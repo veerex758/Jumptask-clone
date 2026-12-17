@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isBillingCheckoutEnabled } from "../../../src/billing-gate.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,6 +29,11 @@ Deno.serve(async (request: Request) => {
 
   const authorization = request.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) return json({ error: "Sign in is required" }, 401);
+
+  // Checkout stays disabled until the owner explicitly approves prices and provider setup.
+  if (!isBillingCheckoutEnabled(Deno.env.get("PROOFPORT_BILLING_CHECKOUT_ENABLED"))) {
+    return json({ error: "ProofPort paid checkout is temporarily unavailable pending owner approval." }, 503);
+  }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const publishableKey = keyFromBundle("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY");
