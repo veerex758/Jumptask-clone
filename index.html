@@ -722,6 +722,33 @@ tbody tr:hover td { background: #fafbff; }
     .public-hero .btn:not(.primary):hover{border-color:#b9c6d1;color:#31475f}
     @media(prefers-reduced-motion:reduce){.btn:hover{transform:none}}
   </style>
+  <style id="proofport-ui-audit">
+    .metric-top { font-size: 12px; }
+    .metric small, .card-head p, .activity-main span { font-size: 11px; }
+    .activity-main b { font-size: 12px; }
+    th { font-size: 10px; } td { font-size: 12px; }
+    .pill { font-size: 10px; } .doc-info span { font-size: 10px; }
+    .form-group label, .auth-form label { font-size: 11px; }
+    .form-group small { font-size: 10px; } .auth-card > p { font-size: 13px; }
+    .auth-form input, .auth-form select { font-size: 13px; min-height: 44px; }
+    .footer-note { font-size: 10px; } .btn { min-height: 40px; }
+    .heading-row { margin-bottom: 25px; } .card { scroll-margin-top: 90px; }
+    @media (max-width: 740px) {
+      .content { padding-top: 22px; }
+      .metric-top { font-size: 11px; line-height: 1.4; }
+      .metric small { line-height: 1.45; }
+      .card { padding: 16px; } .table-card { padding: 0; }
+      .public-nav { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+      .public-nav-links { padding-bottom: 8px; }
+      .public-section-intro { font-size: 13px; }
+      .public-feature p, .public-step p, .public-faq-list p { font-size: 12px; }
+    }
+    @media (max-width: 420px) {
+      .metric { padding: 13px 12px; } .metric strong { font-size: 19px; }
+      .hero { gap: 12px; } .hero-stat { min-width: 90px; }
+      .hero-stat strong { font-size: 22px; } .top-actions .btn { min-height: 36px; }
+    }
+  </style>
 </head>
 <body>
   <section id="marketing-site" class="public-site">
@@ -798,7 +825,7 @@ tbody tr:hover td { background: #fafbff; }
     <nav class="nav"><button data-page="help"><span class="nav-ico">?</span>Help & support</button><button data-page="settings"><span class="nav-ico">⚙</span>Settings & backup</button></nav>
     <div class="sidebar-bottom">
       <div class="privacy"><strong>🔒 Private supplier workspace</strong><span>Sign-in and workspace membership control access to your profile, records and private document files.</span></div>
-      <div>ProofPort · Supplier workspace 0.5.0<br/>A clearer record of your business.</div>
+      <div>ProofPort · Supplier workspace<br/>A clearer record of your business.</div>
     </div>
   </aside>
   <main class="main">

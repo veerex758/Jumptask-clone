@@ -22,20 +22,20 @@ PORT = 5173
 BASE_URL = f"http://{HOST}:{PORT}"
 
 
-def wait_for_server(process: subprocess.Popen[bytes], timeout: float = 30.0) -> None:
+def wait_for_server(process: subprocess.Popen[bytes], base_url: str = BASE_URL, timeout: float = 30.0) -> None:
     deadline = time.monotonic() + timeout
     last_error: Exception | None = None
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError("Vite exited before the HTTP origin became ready")
         try:
-            with urllib.request.urlopen(BASE_URL, timeout=2) as response:
+            with urllib.request.urlopen(base_url, timeout=2) as response:
                 if response.status == 200:
                     return
         except Exception as error:  # server is still starting
             last_error = error
             time.sleep(0.25)
-    raise TimeoutError(f"Vite did not start at {BASE_URL}: {last_error}")
+    raise TimeoutError(f"Vite did not start at {base_url}: {last_error}")
 
 
 env = os.environ.copy()
@@ -105,3 +105,46 @@ finally:
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=5)
+
+# Also verify that an unconfigured preview still presents the public product site.
+UNCONFIGURED_PORT = 5174
+UNCONFIGURED_URL = f"http://{HOST}:{UNCONFIGURED_PORT}"
+unconfigured_env = os.environ.copy()
+unconfigured_env.pop("VITE_SUPABASE_URL", None)
+unconfigured_env.pop("VITE_SUPABASE_PUBLISHABLE_KEY", None)
+unconfigured_process = subprocess.Popen(
+    ["npm", "run", "dev", "--", "--host", HOST, "--port", str(UNCONFIGURED_PORT), "--strictPort", "--bypass-lock"],
+    cwd=ROOT, env=unconfigured_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+)
+try:
+    wait_for_server(unconfigured_process, UNCONFIGURED_URL)
+    with sync_playwright() as playwright:
+        executable = shutil.which("chromium") or shutil.which("chromium-browser")
+        options = {"headless": True, "args": ["--no-sandbox"]}
+        if executable:
+            options["executable_path"] = executable
+        browser = playwright.chromium.launch(**options)
+        try:
+            for width, height in [(1440, 1000), (390, 844)]:
+                page = browser.new_page(viewport={"width": width, "height": height})
+                page.goto(UNCONFIGURED_URL, wait_until="networkidle", timeout=30000)
+                assert page.locator("#marketing-site").is_visible(), "Unconfigured previews must still show the public landing page"
+                assert page.locator("#auth-screen").evaluate("element => element.hidden")
+                assert page.locator(".app").evaluate("element => element.hidden")
+                page.locator("#marketing-start").click()
+                assert page.locator("#auth-screen").is_visible()
+                assert page.locator("#auth-form button[type='submit']").is_disabled()
+                assert page.locator("#auth-message").get_by_text("Account access is unavailable in this preview").is_visible()
+                page.locator("#auth-back").click()
+                assert page.locator("#marketing-site").is_visible()
+                print(f"PASS unconfigured origin {width}x{height}: public landing remains visible; unavailable auth is explained and disabled")
+                page.close()
+        finally:
+            browser.close()
+finally:
+    unconfigured_process.terminate()
+    try:
+        unconfigured_process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        unconfigured_process.kill()
+        unconfigured_process.wait(timeout=5)
