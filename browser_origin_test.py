@@ -71,6 +71,8 @@ try:
                 page.locator("#marketing-site").wait_for(state="visible")
                 assert page.locator("#public-faq details").count() >= 8
                 assert page.locator("#public-plans").get_by_text("No live charges enabled").is_visible()
+                for approved_price in ["₦4,900", "₦14,900", "₦24,900"]:
+                    assert page.locator("#public-plans").get_by_text(approved_price, exact=True).is_visible(), f"Missing approved price: {approved_price}"
                 assert page.locator("#page-help").count() == 1
                 assert page.locator(".nav button[data-page='help']").count() == 1
                 assert page.locator(".app").evaluate("element => element.hidden")

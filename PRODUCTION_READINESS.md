@@ -1,5 +1,15 @@
 # ProofPort production-readiness report
 
+## Owner pricing approval update — 17 December 2026
+
+The owner has explicitly confirmed the three existing NGN catalogue prices:
+- Supplier: **₦4,900 per 30 days**.
+- Business team: **₦14,900 per 30 days**.
+- Consultant: **₦24,900 per 30 days**.
+
+The live ProofPort catalogue already contains these prices as active 30-day plans, so no catalogue/customer/payment-row mutation was needed. Pricing approval is no longer a blocker. Paystack remains a separate launch gate: test credentials and webhook secret/mode must be configured and verified; the checkout approval flag must only be enabled for a test-mode flow during sandbox acceptance; and webhook, idempotency, reconciliation and failure/recovery tests must pass before any live enablement. Do not infer that approval of prices authorises a live charge or a Production release.
+
+
 ## Post-merge verification update — 17 December 2026
 
 This section supersedes earlier 17 December statements below wherever they say the latest Preview, full CI, or UI merge is still pending.
@@ -12,7 +22,7 @@ This section supersedes earlier 17 December statements below wherever they say t
 - The local syntax/unit/build run also passed: `npm run check`, 84/84 Node unit tests, and `npm run build`. The CI app job is the authoritative full browser-suite evidence.
 - The live Supabase Security Advisor still reports two WARN findings for the intentionally callable `SECURITY DEFINER` functions `proofport_create_workspace` and `proofport_set_requirement_review`, plus leaked-password protection disabled. The two RPC findings require continued source/permission review; do not revoke these RPCs blindly because they support owner workspace creation and audited requirement review. Performance Advisor reports 23 INFO-level unused-index observations; do not drop indexes solely from this snapshot.
 - The active daily `proofport-expiry-notification-worker` last ran successfully at 07:15 UTC on 17 December 2026. There is still no scheduled Paystack-recovery or email-delivery worker; `pg_net` is not installed.
-- The source checkout guard is merged, but the hosted `paystack-initialize` Edge Function remains v5. The guard is **not active in the hosted function** until an authorised function deployment occurs. The three paid catalogue rows remain active, with one existing active Supplier subscription and one succeeded Paystack attempt; provider mode and owner price approval remain unknown. Preserve all existing payment/subscription records.
+- The source checkout guard is merged, but the hosted `paystack-initialize` Edge Function remains v5. The guard is **not active in the hosted function** until an authorised function deployment occurs. The three paid catalogue rows remain active at owner-confirmed prices (Supplier ₦4,900, Business team ₦14,900, Consultant ₦24,900 per 30 days), with one existing active Supplier subscription and one succeeded Paystack attempt; the payment mode and provider configuration remain unknown. Preserve all existing payment/subscription records.
 
 No Production deployment or alias promotion, hosted Edge Function deployment, plan-catalogue mutation, customer-data change, real payment, or email send was performed.
 
@@ -46,7 +56,7 @@ The hosted database was checked directly after migration `20261216045440_proofpo
 
 The live `proofport_plan_catalog` currently has three paid NGN plans marked `is_active=true` (Supplier ₦4,900, Business team ₦14,900, Consultant ₦24,900, each 30 days). The hosted database also contains one active Supplier subscription and one successful Paystack payment-attempt record. The safe metadata inspected here does not identify whether that payment was test-mode or live-mode. Existing subscription, payment-attempt and webhook records were not modified.
 
-Because owner approval of those prices and live-payment settings is not evidenced in the current project record, a new fail-closed guard has been added to the working source: `paystack-initialize` now requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` before it can create a new checkout attempt. Missing or ambiguous values remain disabled. This source change is **not yet deployed** to the hosted Edge Function; the currently deployed version is still v5. Do not treat the guard as effective in the hosted environment until the owner authorises and the updated function is deployed. Do not enable the flag until pricing and payment mode are explicitly approved. Existing paid subscription records remain unchanged.
+Owner approval of the prices was confirmed on 17 December 2026. Live-payment/provider configuration is still unverified. A fail-closed guard has been added to the working source: `paystack-initialize` now requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` before it can create a new checkout attempt. Missing or ambiguous values remain disabled. This source change is **not yet deployed** to the hosted Edge Function; the currently deployed version is still v5. Do not treat the guard as effective in the hosted environment until the owner authorises and the updated function is deployed. Do not enable the flag until test credentials and webhook configuration are verified; only use a test secret while performing sandbox acceptance. Existing paid subscription records remain unchanged.
 
 ### Verification results
 
@@ -63,7 +73,7 @@ Because owner approval of those prices and live-payment settings is not evidence
 | 2. Database foundation and tenant isolation | **IMPLEMENTED; SECURITY ACCEPTANCE OPEN** | Hosted Commerce separation and RLS/private Storage are verified. Repeat live two-account and consultant boundary tests with controlled accounts; retain independent security review. |
 | 3. Core product workflows | **IMPLEMENTED; CUSTOMER ACCEPTANCE OPEN** | Onboarding, workspace/business profiles, private vault, expiry lifecycle, checklists, requirement matching and readiness calculations exist with automated coverage. Real Auth/email and dummy-file app acceptance remain. |
 | 4. Advanced product workflows | **IMPLEMENTED/PARTIAL** | Vendor Passport, reports, renewal planner, notifications, CSV/ZIP portability and AI assistant exist. Real AI provider acceptance, email scheduling/provider delivery, cloud restore drill and complete report export acceptance remain. |
-| 5. Commercial systems | **PARTIAL; OWNER APPROVAL REQUIRED** | Paystack source, webhook ledger and recovery worker exist. Paid plan rows are active but price approval is unverified; checkout safety guard is source-only; Paystack mode/sandbox reconciliation and scheduled recovery remain open. |
+| 5. Commercial systems | **PARTIAL; PROVIDER ACCEPTANCE REQUIRED** | Owner has confirmed the active 30-day NGN prices. Paystack gate is in source but not deployed; test credentials/mode, sandbox transaction, webhook/replay/reconciliation, and recovery scheduling remain open. |
 | 6. Security and privacy | **PARTIAL** | RLS/private storage and several hardening controls are present. Malware scanning, leaked-password protection (plan-limited), deletion/retention policy, independent review and legal/privacy/support content remain. |
 | 7. Automated QA | **CI GREEN ON MERGED SOURCE TREE** | GitHub Actions run #547 passed dependency audit, all six Deno checks, full Playwright/app suite, migration rebuild and rollback-only SQL regressions on the same source tree now merged into the feature branch. |
 | 8. User experience | **DESIGN INTEGRATED; PREVIEW VERIFIED** | PR #7 visual/brand refresh is merged. Latest Preview page and both wordmark assets return HTTP 200; real physical Android-device acceptance remains open. |
@@ -134,8 +144,8 @@ Statuses refer to the implementation and evidence available in the repository/co
 | Owner/admin backup restore | **IMPLEMENTED; CLOUD RECOVERY DRILL OPEN** | Merges into active workspace, regenerates document IDs, replaces profile, leaves existing records in place. Not a substitute for a full disaster-recovery backup. |
 | AI assistant | **IMPLEMENTED, EXTERNAL CONFIGURATION REQUIRED** | Authenticated server-side Groq function, workspace metadata context, usage accounting/quota. Real answers require `GROQ_API_KEY`; current assistant does not read original document contents. |
 | AI quota | **IMPLEMENTED AND TESTED** | Atomic quota of 20 requests per user/workspace/hour. |
-| Subscription catalogue | **OWNER APPROVAL REQUIRED** | Current hosted rows mark Supplier, Business Team and Consultant as active with NGN prices; owner approval is not evidenced. One active Supplier subscription and one successful Paystack attempt record exist. Preserve history; do not infer test/live mode from these records. |
-| Paystack checkout | **IMPLEMENTED; SAFETY ROLLOUT REQUIRED** | Hosted initializer v5 is active. The working source now requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true` before new checkout; this guard is not deployed yet. Provider mode and price approval remain unverified. |
+| Subscription catalogue | **PRICES APPROVED; PAYMENT ACCEPTANCE OPEN** | Owner has confirmed Supplier ₦4,900, Business team ₦14,900 and Consultant ₦24,900 for 30 days; the live catalogue already matches. One active Supplier subscription and one successful Paystack attempt record exist. Preserve history; do not infer test/live mode from those records. |
+| Paystack checkout | **IMPLEMENTED; PROVIDER ACCEPTANCE REQUIRED** | Hosted initializer v5 is active. The source guard requires `PROOFPORT_BILLING_CHECKOUT_ENABLED=true`, but is not deployed yet. Test credentials/mode, webhook verification, sandbox checkout and replay/reconciliation are unverified. |
 | Paystack webhook signatures | **IMPLEMENTED AND UNIT-TESTED** | Raw-body signature, timestamp window and key rotation verification. |
 | Payment finalisation | **IMPLEMENTED AND DATABASE-TESTED** | Transaction is independently verified with Paystack before atomic finalisation; duplicate successful reference protection exists. No external provider sandbox acceptance recorded. |
 | Durable webhook queue / retries / DLQ / replay | **IMPLEMENTED; LIVE SCHEDULING AND PROVIDER ACCEPTANCE OPEN** | Signed receipt ledger, deduplication, bounded retries, terminal failure, lease recovery and operator replay are covered by SQL regressions. Paystack webhook v6 and recovery worker v1 are active in Supabase; the recovery worker uses `@supabase/server` secret-key authentication. No recovery schedule was created, Paystack secrets were not runtime-verified, and sandbox reconciliation has not been tested. |

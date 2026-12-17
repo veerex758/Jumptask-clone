@@ -30,9 +30,9 @@ Deno.serve(async (request: Request) => {
   const authorization = request.headers.get("Authorization") || "";
   if (!authorization.startsWith("Bearer ")) return json({ error: "Sign in is required" }, 401);
 
-  // Checkout stays disabled until the owner explicitly approves prices and provider setup.
+  // Owner-approved prices are not sufficient by themselves: enable only after provider setup and sandbox acceptance.
   if (!isBillingCheckoutEnabled(Deno.env.get("PROOFPORT_BILLING_CHECKOUT_ENABLED"))) {
-    return json({ error: "ProofPort paid checkout is temporarily unavailable pending owner approval." }, 503);
+    return json({ error: "ProofPort paid checkout is not enabled for this environment. Complete provider setup and sandbox acceptance first." }, 503);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
