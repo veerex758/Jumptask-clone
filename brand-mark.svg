@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 145" role="img" aria-labelledby="title desc">
+  <title id="title">ProofPort</title>
+  <desc id="desc">ProofPort logo with the approved folded P document mark and the tagline Verify, Manage, Trade.</desc>
+  <g transform="translate(0 2) scale(.88)">
+    <path d="
+M10 112
+V30
+C10 13 22 4 40 4
+H111
+C140 4 159 22 159 49
+C159 76 140 94 112 94
+H76
+C68 94 64 99 64 107
+V138
+L44 118
+V105
+C44 87 57 74 76 74
+H111
+C126 74 138 64 138 49
+C138 34 126 24 111 24
+H42
+C34 24 28 21 23 15
+Z
+M47 35
+H109
+C121 35 129 41 129 49
+C129 57 120 63 109 63
+H76
+C63 63 53 68 47 77
+Z" fill="#49627f" fill-rule="evenodd" clip-rule="evenodd"/>
+    <path d="M59 43H119M59 55H109M59 67H98" fill="none" stroke="#edf1f5" stroke-width="5.5" stroke-linecap="round"/>
+  </g>
+  <text x="166" y="76" font-family="Inter, Arial, Helvetica, sans-serif" font-size="58" font-weight="760" letter-spacing="-2.6" fill="#172538">Proof<tspan fill="#49627f">Port</tspan></text>
+  <text x="169" y="112" font-family="Inter, Arial, Helvetica, sans-serif" font-size="13" font-weight="650" letter-spacing="4" fill="#66798d">VERIFY  •  MANAGE  •  TRADE</text>
+</svg>
