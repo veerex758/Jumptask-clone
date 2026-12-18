@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = async path => readFile(new URL('../' + path, import.meta.url), 'utf8');
-const [app, scanner, deletion, retention, migration, schedule] = await Promise.all([
+const [app, scanner, deletion, retention, migration, schedule, html] = await Promise.all([
   read('app.js'),
   read('supabase/functions/proofport-scan-document/index.ts'),
   read('supabase/functions/proofport-delete-account/index.ts'),
   read('supabase/functions/proofport-retention-worker/index.ts'),
   read('supabase/migrations/20261218094846_proofport_security_and_privacy_controls.sql'),
   read('supabase/operations/schedule_proofport_retention_worker.sql'),
+  read('index.html'),
 ]);
 
 test('all browser file uploads go through the scan-before-publish helper', () => {
@@ -46,6 +47,8 @@ test('retention UI degrades safely before its database migration is installed', 
   assert.match(app, /checkedRetentionPolicy\(\)/);
   assert.match(app, /retentionSchemaReady=false/);
   assert.match(app, /Data retention controls are not installed in this environment yet/);
+  assert.match(app, /deleteCard\.hidden=!retentionSchemaReady/);
+  assert.match(html, /id="delete-account-card" hidden/);
 });
 
 test('retention is opt-in and has a bounded daily schedule', () => {
