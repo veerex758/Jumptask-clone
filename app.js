@@ -5,6 +5,7 @@ import { findDuplicateDocument } from './src/document-hash.js';
 import { buildRenewalCalendar, buildRenewalTasks, renewalTasksToCsv } from './src/renewals.js';
 import { createZipStore, readZipStore } from './src/zip-store.js';
 import { csvCell, importFingerprint, normaliseImportDate, parseCSV } from './src/csv-import.js';
+import { getPaystackCheckoutErrorMessage } from './src/billing-errors.js';
 
 window.startProofPortApp = async (supabase, user) => {
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -1515,11 +1516,19 @@ window.startProofPortApp = async (supabase, user) => {
     button.disabled=true;const previousText=button.textContent;button.textContent='Preparing secure checkout…';
     try{
       const {data,error}=await supabase.functions.invoke('paystack-initialize',{body:{workspaceId,planKey}});
-      if(error||!data?.authorization_url)throw error||new Error(data?.error||'Paystack checkout was not initialized');
+      if(error)throw new Error(await getPaystackCheckoutErrorMessage(error,data));
+      if(!data?.authorization_url)throw new Error(data?.error||'Paystack checkout was not initialized');
       const checkoutUrl=new URL(data.authorization_url);
       if(checkoutUrl.protocol!=='https:'||checkoutUrl.hostname!=='checkout.paystack.com')throw new Error('The checkout URL did not pass host validation');
       window.location.assign(checkoutUrl.toString());
-    }catch(error){toast(error.message||'Checkout could not be started.');button.disabled=false;button.textContent=previousText}
+    }catch(error){
+      const message=error.message||'Checkout could not be started. Please try again.';
+      const notice=$('#billing-checkout-message');
+      if(notice)notice.textContent=message;
+      toast(message);
+      button.disabled=false;
+      button.textContent=previousText;
+    }
   });
   $('#assistant-form')?.addEventListener('submit',sendAssistantMessage);
   $('#assistant-new-chat')?.addEventListener('click',startNewAssistantConversation);
