@@ -7,6 +7,14 @@ values
   ('77777777-7777-4777-8777-777777777777','authenticated','authenticated','pp-multi-a@example.invalid',now(),'{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"ProofPort Multi A"}'::jsonb,now(),now()),
   ('88888888-8888-4888-8888-888888888888','authenticated','authenticated','pp-multi-b@example.invalid',now(),'{"provider":"email","providers":["email"]}'::jsonb,'{"full_name":"ProofPort Multi B"}'::jsonb,now(),now());
 
+-- The second workspace belongs to an account with an active paid workspace plan.
+update public.proofport_subscriptions
+set plan_key='consultant',status='active',current_period_end=now()+interval '30 days'
+where workspace_id in (
+  select wm.workspace_id from public.workspace_members wm
+  where wm.user_id='77777777-7777-4777-8777-777777777777' and wm.role='owner'
+);
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub','77777777-7777-4777-8777-777777777777',true);
 select set_config('request.jwt.claims','{"sub":"77777777-7777-4777-8777-777777777777","role":"authenticated"}',true);
