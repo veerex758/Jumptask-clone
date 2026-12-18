@@ -1,6 +1,17 @@
 # Scheduling ProofPort background workers
 
-This procedure is intentionally **not run yet**. The live database is the designated ProofPort project `cszkhqmdfvhvyxfqpcyv`. As checked on 13 December 2026, the Paystack webhook v6, Paystack recovery worker v1 and email-delivery worker v1 are deployed and active; their deployed entrypoint source matches this feature branch. The existing expiry-notification cron job is the only active ProofPort schedule. The database has no ProofPort Vault secrets, and `pg_net` is available but not installed. Therefore webhook recovery and opt-in email delivery are not scheduled.
+The live database is the designated ProofPort project `cszkhqmdfvhvyxfqpcyv`. Status checked on 18 December 2026:
+
+- `paystack-webhook` v9, `paystack-webhook-recovery` v4, `paystack-initialize` v9, `proofport-email-delivery` v4 and `proofport-manage-members` v7 are active.
+- Vault contains `proofport_project_url` and `proofport_secret_api_key`; a safe preflight confirmed that the URL matches this project and the key has the required `sb_secret_` format. Secret values were not displayed.
+- `pg_cron`, `pg_net`, the `extensions` schema and the email queue/send-gate RPCs are present.
+- The expiry notification job remains active daily and Paystack recovery remains active every five minutes.
+- `proofport-email-notification-delivery` is now scheduled every five minutes, but its cron command is gated by the Vault flag `proofport_email_delivery_enabled=true`. The flag is intentionally absent, so the scheduled job does not call the worker yet.
+- A safe one-item health probe reached the deployed email worker and was rejected with HTTP 503: `Resend email delivery is not configured`. This means one or both of the Edge Function runtime secrets `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` are not configured.
+- The ProofPort Vercel project currently has only `jumptask-clone.vercel.app`; no custom sender domain is attached. That Vercel hostname cannot be verified as a Resend sending domain.
+- The live email delivery queue and preference table are empty. The rollback-only email database regression passed and left no synthetic users, preferences, memberships or delivery rows behind.
+
+**Do not set the Vault enable flag to true until the Resend domain is verified, the worker secrets are set, the Auth SMTP settings are saved, and a zero-queue health probe returns HTTP 200.**
 
 ## Configure secrets securely
 
@@ -13,6 +24,25 @@ In the Supabase Dashboard for project `cszkhqmdfvhvyxfqpcyv`:
 5. Configure `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` only after the sender domain is verified in Resend.
 
 The email worker sends only notification title/message text and never includes document bytes, attachment content or private signed URLs. The queue is only created for members who explicitly enabled email notifications.
+
+## Configure Supabase Auth email delivery
+
+The client already implements email-confirmed sign-up, password recovery, password update after the `PASSWORD_RECOVERY` event, and owner/admin team invitations through `inviteUserByEmail`. Real delivery still depends on production SMTP and the correct Auth redirect allowlist.
+
+1. Add a domain you control to Resend and publish the exact DNS records Resend provides (domain verification, DKIM and SPF; publish a DMARC policy for the domain as well). Do not invent or reuse DNS values from another domain.
+2. After Resend verifies that domain, create a restricted Resend API key. In Supabase **Edge Function Secrets**, set `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM` to the key and a sender address on that verified domain (for example, `ProofPort <no-reply@mail.your-domain>`). Do not put either value in Git, client-side variables or chat.
+3. In Supabase **Authentication → SMTP Settings**, enable custom SMTP with Host `smtp.resend.com`, Port `465`, Username `resend`, Password equal to the Resend API key, and the same verified From address and sender name `ProofPort`.
+4. Keep email confirmations enabled (`mailer_autoconfirm=false`) and secure email change enabled. Set the Auth Site URL to the active app origin and add that origin to the Redirect URLs allowlist. The current Vercel origin is `https://jumptask-clone.vercel.app`; update it when a custom application domain is attached.
+5. Set Edge Function secret `PROOFPORT_INVITE_REDIRECT_URL` to the allowed app origin so invitations return users to ProofPort.
+6. Test a new signup to an inbox you control, click its confirmation link, request a password reset, set a new password, and sign in again. Then invite a separate test inbox from a workspace owner account and accept the invite. Verify that the invited account only receives access to that workspace.
+
+Supabase's built-in email service is for testing and restricts delivery to team-authorized addresses; use custom SMTP for production. Resend's documented Supabase SMTP endpoint is `smtp.resend.com` on port `465`. References: [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Resend SMTP](https://resend.com/features/smtp-service).
+
+## Configure and enable Resend notification delivery
+
+The existing worker uses the Resend API (separate from Auth SMTP), claims a durable queue, rechecks the user's email opt-in at the final send boundary, uses a stable idempotency key, retries transient failures with bounded backoff and suppresses opted-out deliveries. `email_enabled` defaults to false.
+
+After setting `RESEND_API_KEY` and `PROOFPORT_EMAIL_FROM`, make the same safe zero-queue probe to `proofport-email-delivery`. The expected result is HTTP 200 with `claimed:0`. Only then create the Vault secret `proofport_email_delivery_enabled` with value `true`; the five-minute cron job will begin invoking the worker. To pause notification email delivery, change or remove that Vault flag. This does not disable Supabase Auth confirmation, password recovery or invitation emails.
 
 ## Confirm the deployed functions
 
@@ -28,12 +58,11 @@ If any of their source files change, redeploy the corresponding function to the 
 
 ## Schedule workers
 
-After the provider secrets, Vault secrets and deployed function versions are confirmed, review then run `schedule_proofport_workers.sql` in the Supabase SQL Editor. It first validates the exact ProofPort URL, the `sb_secret_...` key prefix, the two queue RPCs, `pg_cron`, `pg_net` availability and the `extensions` schema. Only after those checks pass does it install `pg_net` and (re)create these two jobs:
+The email-only scheduler has already been run on ProofPort. It creates `proofport-email-notification-delivery` every five minutes, validates the project URL, Secret API key format, and email queue RPCs, and does not modify the Paystack or expiry jobs. Its command checks the Vault flag on every run and makes no HTTP request while the flag is absent or false.
 
-- Paystack webhook recovery: every minute, max 25 events per batch.
-- Resend notification delivery: every 5 minutes, max 25 messages per batch.
+The combined `schedule_proofport_workers.sql` script remains available for a full operator-managed reschedule. **Do not run that combined script just to enable email**, because it also changes Paystack recovery to every minute (the current Paystack recovery job is every five minutes). The email-only script is `schedule_proofport_email_delivery.sql`.
 
-A failed preflight does not install an extension or change cron jobs. The script unschedules only its two named jobs and leaves `proofport-expiry-notification-worker` intact. It never changes any Commerce or Aivanta object. The script does not contain secret values; the requests read them from Vault. Supabase documents this pg_cron + pg_net + Vault pattern for Edge Function invocation. Note that pg_net temporarily stores request headers in its internal queue until the HTTP request is sent, so keep direct database access restricted. [Supabase Edge Function scheduling](https://supabase.com/docs/guides/functions/schedule-functions).
+Both scripts use Vault-backed credentials, not hard-coded secrets. pg_net temporarily stores request headers in its internal queue until the HTTP request is sent, so keep direct database access restricted. Supabase documents this pg_cron + pg_net + Vault pattern: [Supabase Edge Function scheduling](https://supabase.com/docs/guides/functions/schedule-functions).
 
 ## Verify and monitor
 
