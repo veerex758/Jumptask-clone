@@ -15,3 +15,16 @@ verify_jwt = false
 # Internal worker endpoint. withSupabase auth='secret' validates the
 # Supabase secret API key supplied in the apikey header.
 verify_jwt = false
+
+[functions.proofport-scan-document]
+# The handler validates the signed-in user and workspace membership itself,
+# then calls the private ClamAV scanning service.
+verify_jwt = false
+
+[functions.proofport-delete-account]
+# Requires a signed-in token authenticated with getUser() and a recent auth_time.
+verify_jwt = false
+
+[functions.proofport-retention-worker]
+# Internal scheduled worker; withSupabase auth='secret' validates the API key.
+verify_jwt = false

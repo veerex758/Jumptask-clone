@@ -9,10 +9,9 @@ select jsonb_build_object(
       and policyname='proofport_documents_read_member' and cmd='SELECT'
       and qual like '%workspace_members%'
   ),
-  'storage_insert_policy_scoped_to_editor_roles', exists (
+  'storage_clean_bucket_direct_client_upload_disabled', not exists (
     select 1 from pg_policies where schemaname='storage' and tablename='objects'
       and policyname='proofport_documents_insert_editor' and cmd='INSERT'
-      and with_check like '%owner%admin%member%'
   ),
   'storage_delete_policy_owner_admin_only', exists (
     select 1 from pg_policies where schemaname='storage' and tablename='objects'

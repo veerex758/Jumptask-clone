@@ -42,7 +42,30 @@ window.startProofPortApp = async (supabase, user) => {
   let assistantBusy=false;
 
   const BUCKET='proofport-documents';
+  const QUARANTINE_BUCKET='proofport-quarantine';
+  let retentionPolicy={documents_after_days:null,activity_after_days:null,checklists_after_days:null};
+  let retentionSchemaReady=true;
   const setSyncStatus=value=>{const el=$('#sync-status');if(el)el.textContent=value};
+  async function uploadScannedFile(file,destinationPath,contentType=file?.type||'',displayName='document'){
+    if(!file||!isAcceptedDocument({type:contentType,size:file.size}))throw new Error(displayName+': unsupported file type or file exceeds the 10 MB limit.');
+    const quarantinePath=workspaceId+'/_quarantine/'+crypto.randomUUID().replaceAll('-','')+'/'+safeObjectName(file.name||displayName);
+    const {error:quarantineError}=await supabase.storage.from(QUARANTINE_BUCKET).upload(quarantinePath,file,{contentType,upsert:false});
+    if(quarantineError)throw new Error('Could not stage '+displayName+' for malware scanning: '+quarantineError.message);
+    try{
+      const {data,error}=await supabase.functions.invoke('proofport-scan-document',{body:{workspaceId,quarantinePath,destinationPath,contentType}});
+      if(error||!data?.success||data.status!=='clean'){
+        let detail=data?.error||'The malware scanner did not approve this file.';
+        if(error){
+          try{const body=await error.context?.json();detail=body?.error||detail}catch{}
+        }
+        throw new Error(detail);
+      }
+    }catch(error){
+      const {error:cleanupError}=await supabase.storage.from(QUARANTINE_BUCKET).remove([quarantinePath]);
+      if(cleanupError)console.warn('ProofPort could not remove a failed quarantined upload',cleanupError);
+      throw new Error(displayName+' was not saved: '+(error.message||'malware scanning failed'));
+    }
+  }
 
   async function inspectDuplicateDocument(file,excludeDocumentId=null){
     for(const doc of state.documents){if(doc.contentSha256)documentHashCache.set(doc.id,doc.contentSha256)}
@@ -62,6 +85,18 @@ window.startProofPortApp = async (supabase, user) => {
   }
 
   async function checked(query,label){const {data,error}=await query;if(error)throw new Error(`${label}: ${error.message}`);return data||[]}
+  async function checkedRetentionPolicy(){
+    const {data,error}=await supabase.from('proofport_retention_policies')
+      .select('documents_after_days,activity_after_days,checklists_after_days,updated_at')
+      .eq('workspace_id',workspaceId).limit(1);
+    if(error){
+      const missing=error.code==='PGRST205'||error.code==='42P01'||/relation .*proofport_retention_policies.* does not exist|could not find the table .*proofport_retention_policies.*schema cache/i.test(error.message||'');
+      if(missing){retentionSchemaReady=false;return []}
+      throw new Error(`Data retention policy: ${error.message}`);
+    }
+    retentionSchemaReady=true;
+    return data||[];
+  }
   async function loadCloudState(){
     const membership=await checked(supabase.from('workspace_members').select('workspace_id,role').eq('user_id',user.id),'Workspace membership');
     if(!membership.length)throw new Error('No supplier workspace is linked to this account. Contact support before adding documents.');
@@ -83,7 +118,7 @@ window.startProofPortApp = async (supabase, user) => {
     activePlan=subscriptionRows[0]||{plan_key:'free',status:'free',current_period_end:null};
     availablePlans=planRows;
     recentPaymentAttempts=paymentRows;
-    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,notificationPreferenceRows,passportRows]=await Promise.all([
+    const [profileRows,docRows,recordRows,checklistRows,requirementRows,mappingRows,reviewRows,reviewEventRows,versionRows,notificationRows,notificationPreferenceRows,passportRows,retentionRows]=await Promise.all([
       checked(supabase.from('supplier_profiles').select('*').eq('workspace_id',workspaceId).limit(1),'Supplier profile'),
       checked(supabase.from('documents').select('*').eq('workspace_id',workspaceId),'Documents'),
       checked(supabase.from('activity_records').select('*').eq('workspace_id',workspaceId),'Activity records'),
@@ -95,7 +130,8 @@ window.startProofPortApp = async (supabase, user) => {
       checked(supabase.from('proofport_document_versions').select('id,document_id,version_number,storage_path,size_bytes,mime_type,change_note,created_at').eq('workspace_id',workspaceId).order('version_number',{ascending:false}),'Document version history'),
       checked(supabase.from('proofport_notifications').select('*').eq('workspace_id',workspaceId).order('created_at',{ascending:false}).limit(100),'Workspace notifications'),
       checked(supabase.from('proofport_notification_preferences').select('*').eq('workspace_id',workspaceId).eq('user_id',user.id).limit(1),'Notification preferences'),
-      checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports')
+      checked(supabase.from('proofport_vendor_passports').select('id,passport_number,status,issued_at,revoked_at,revoke_reason,snapshot').eq('workspace_id',workspaceId).order('issued_at',{ascending:false}).limit(20),'Issued Vendor Passports'),
+      checkedRetentionPolicy()
     ]);
     const p=profileRows[0]||{};
     const docMap=new Map(docRows.map(d=>[d.id,{id:d.id,name:d.name,size:Number(d.size_bytes),type:d.mime_type,category:d.category,issuer:d.issuer,issueDate:d.issue_date||'',expiryDate:d.expiry_date||'',note:d.note,storagePath:d.storage_path,contentSha256:d.content_sha256||null,versionNumber:Number(d.version_number||1),createdAt:d.created_at}]));
@@ -126,6 +162,7 @@ window.startProofPortApp = async (supabase, user) => {
     notifications=notificationRows;
     notificationPreference=notificationPreferenceRows[0]||{in_app_enabled:true,email_enabled:false,expiry_alert_days:[30,7,0]};
     passports=passportRows;
+    retentionPolicy=retentionRows[0]||{documents_after_days:null,activity_after_days:null,checklists_after_days:null};
     persistedIds.documents=new Set(docRows.map(x=>x.id));
     persistedIds.records=new Set(recordRows.map(x=>x.id));
     persistedIds.checklists=new Set(checklistRows.map(x=>x.id));
@@ -168,8 +205,7 @@ window.startProofPortApp = async (supabase, user) => {
           const mime=file.type||doc.type||'';
           if(!isAcceptedDocument({type:mime,size:file.size}))throw new Error(`${doc.name}: use a PDF, JPEG, PNG, DOCX, XLSX or CSV file no larger than 10 MB.`);
           path=getStoragePath(workspaceId,doc.id,doc.name);
-          const {error}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:mime,upsert:false});
-          if(error)throw new Error(`Uploading ${doc.name}: ${error.message}`);
+          await uploadScannedFile(file,path,mime,doc.name);
           newlyUploaded.push({doc,path});
           doc.storagePath=path;doc.type=mime;doc.size=file.size;
         }
@@ -465,6 +501,7 @@ window.startProofPortApp = async (supabase, user) => {
 
     $('#avatar').textContent=(p.name||'PP').split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
     $('#settings-business').textContent=p.name||'Business name not set';$('#settings-sector').textContent=p.sector||'Not set';$('#settings-country').textContent=p.country||'Not set';$('#settings-start').textContent=p.start?fmtDate(p.start):'Not set';
+    renderRetentionSettings();
     const recent=[...state.records].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
     $('#recent-activity').innerHTML=recent.length?recent.map(r=>`<div class="activity"><div class="activity-icon ${r.type==='income'?'in':'out'}">${r.type==='income'?'↗':'↘'}</div><div class="activity-main"><b>${escapeHtml(r.description)}</b><span>${escapeHtml(r.party||r.category)} · ${fmtDate(r.date)} ${r.documentId?'· document attached':''}</span></div><div class="activity-amount ${r.type==='income'?'in':'out'}">${r.type==='income'?'+':'−'}${money(r.amount)}</div></div>`).join(''):'<div class="empty"><strong>No activity history yet</strong>Add a completed project, sale or supplier purchase if it helps support your vendor profile.</div>';
     renderRecords();renderVault();renderChecklists();renderPassport();renderIssuedPassports();renderNotifications();renderRenewalCalendar();renderWorkspaceControls();renderTeamMembers();renderBilling();
@@ -515,8 +552,7 @@ window.startProofPortApp = async (supabase, user) => {
     const inspection=await inspectDuplicateDocument(file,documentId);
     if(inspection.duplicate)throw new Error(`This file already exists as "${inspection.duplicate.name}" in this workspace.`);
     const path=`${workspaceId}/${documentId}/versions/${crypto.randomUUID().replaceAll('-','')}-${safeObjectName(file.name||doc.name)}`;
-    const {error:uploadError}=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});
-    if(uploadError)throw new Error(`Private version upload failed: ${uploadError.message}`);
+    await uploadScannedFile(file,path,file.type,doc.name+' version');
     const previous={storagePath:doc.storagePath,size:doc.size,type:doc.type};
     const {error:updateError}=await supabase.from('documents').update({
       storage_path:path,size_bytes:file.size,mime_type:file.type,content_sha256:inspection.hash,updated_at:new Date().toISOString()
@@ -1028,8 +1064,8 @@ window.startProofPortApp = async (supabase, user) => {
     if(logoFile){
       const extension=logoFile.type==='image/png'?'png':'jpg';
       nextLogoPath=workspaceId+'/branding/'+id()+'/business-logo.'+extension;
-      const {error}=await supabase.storage.from(BUCKET).upload(nextLogoPath,logoFile,{contentType:logoFile.type,upsert:false});
-      if(error){toast('Could not upload business logo: '+error.message);return}
+      try{await uploadScannedFile(logoFile,nextLogoPath,logoFile.type,'business logo')}
+      catch(error){toast('Could not upload business logo: '+error.message);return}
     }
     state.profile={...state.profile,name:$('#p-name').value.trim(),legalName:$('#p-legal-name').value.trim(),registrationRef:$('#p-registration').value.trim(),offering:$('#p-offering').value.trim(),sector:$('#p-sector').value,industryCategory:$('#p-industry-category').value.trim(),country:$('#p-country').value.trim(),state:$('#p-state').value.trim(),city:$('#p-city').value.trim(),streetAddress:$('#p-address').value.trim(),currency:$('#p-currency').value,start:$('#p-start').value,contact:$('#p-contact').value.trim(),contactEmail,telephone:$('#p-telephone').value.trim(),website,identificationDetails:$('#p-identification').value.trim(),logoStoragePath:nextLogoPath,location:$('#p-city').value.trim()};
     closeModal('profile-modal');
@@ -1145,8 +1181,7 @@ window.startProofPortApp = async (supabase, user) => {
         if(totalBytes>50*1024*1024)throw new Error('Restored originals exceed the 50 MB limit.');
         const newDocumentId=id();
         const path=getStoragePath(workspaceId,newDocumentId,source.name||'restored-document');
-        const {error}=await supabase.storage.from(BUCKET).upload(path,fileBlob,{contentType:fileType,upsert:false});
-        if(error)throw new Error(`Could not restore ${source.name||'document'}: ${error.message}`);
+        await uploadScannedFile(fileBlob,path,fileType,source.name||'restored document');
         uploadedPaths.push(path);
         docIdMap.set(source.id,newDocumentId);
         restoredDocuments.push({
@@ -1280,6 +1315,56 @@ window.startProofPortApp = async (supabase, user) => {
     }catch(err){alert('CSV import failed: '+err.message)}finally{e.target.value=''}
   });
 
+  function renderRetentionSettings(){
+    const canManage=['owner','admin'].includes(activeRole);
+    const fields=[['#retention-documents','documents_after_days'],['#retention-activity','activity_after_days'],['#retention-checklists','checklists_after_days']];
+    for(const [selector,key] of fields){const control=$(selector);if(control){control.value=retentionPolicy[key]===null||retentionPolicy[key]===undefined?'':String(retentionPolicy[key]);control.disabled=!canManage;}}
+    const button=$('#retention-save');if(button)button.disabled=!canManage||!retentionSchemaReady;
+    const note=$('#retention-policy-status');
+    if(note)note.textContent=!retentionSchemaReady
+      ?'Data retention controls are not installed in this environment yet. No records are automatically deleted.'
+      :canManage
+        ?'No automatic deletion is applied to categories set to “Keep until manually deleted”.'
+        :'Only workspace owners and admins can change retention settings.';
+    for(const [selector] of fields){const control=$(selector);if(control)control.disabled=!canManage||!retentionSchemaReady;}
+  }
+  $('#retention-policy-form')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!retentionSchemaReady){toast('Data retention controls are not installed in this environment yet.');return}
+    if(!['owner','admin'].includes(activeRole)){toast('Only workspace owners and admins can change data retention.');return}
+    const parse=selector=>{const raw=$(selector).value;if(raw==='')return null;const value=Number(raw);if(!Number.isInteger(value)||value<30||value>3650)throw new Error('Choose a retention period from 30 to 3,650 days.');return value};
+    const button=$('#retention-save');button.disabled=true;
+    try{
+      const next={documents_after_days:parse('#retention-documents'),activity_after_days:parse('#retention-activity'),checklists_after_days:parse('#retention-checklists'),workspace_id:workspaceId,updated_by:user.id,updated_at:new Date().toISOString()};
+      const {data,error}=await supabase.from('proofport_retention_policies').upsert(next,{onConflict:'workspace_id'}).select('documents_after_days,activity_after_days,checklists_after_days,updated_at').single();
+      if(error)throw new Error(error.message);
+      retentionPolicy=data;renderRetentionSettings();toast('Data retention policy saved. Scheduled cleanup only applies to data older than the selected periods.');
+    }catch(error){toast('Retention settings were not saved: '+error.message);renderRetentionSettings()}
+    finally{button.disabled=false}
+  });
+  $('#delete-account-form')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const password=$('#delete-account-password').value;
+    const phrase=$('#delete-account-confirmation').value.trim();
+    if(phrase!=='DELETE'){toast('Type DELETE to confirm account removal.');return}
+    if(!password){toast('Enter your current password to re-authenticate.');return}
+    if(!user.email){toast('This account has no password-based email identity. Contact support to request deletion.');return}
+    if(!confirm('This permanently deletes your ProofPort account and any sole-member workspaces. Shared workspaces are protected. Download your ZIP backup first. Continue?'))return;
+    const button=$('#delete-account-submit');button.disabled=true;const previous=button.textContent;button.textContent='Verifying and deleting…';
+    try{
+      const {error:reauthError}=await supabase.auth.signInWithPassword({email:user.email,password});
+      if(reauthError)throw new Error('Password verification failed. Check your current password and retry.');
+      const {data,error}=await supabase.functions.invoke('proofport-delete-account',{body:{confirmation:'DELETE'}});
+      if(error||!data?.success){
+        let message=data?.error||error?.message||'Account deletion could not be completed.';
+        if(error){try{const body=await error.context?.json();message=body?.error||message}catch{}}
+        throw new Error(message);
+      }
+      await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+      window.location.replace('/');
+    }catch(error){toast(error.message||'Account deletion failed. Your account was not confirmed as deleted.')}
+    finally{button.disabled=false;button.textContent=previous;$('#delete-account-password').value=''}
+  });
   function renderWorkspaceControls(){
     const select=$('#workspace-select');
     if(select){

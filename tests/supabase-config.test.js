@@ -17,7 +17,7 @@ function functionSection(name) {
 }
 
 test("provider webhooks and service workers explicitly disable Supabase platform JWT verification", () => {
-  for (const name of ["paystack-webhook", "paystack-webhook-recovery", "proofport-email-delivery"]) {
+  for (const name of ["paystack-webhook", "paystack-webhook-recovery", "proofport-email-delivery", "proofport-scan-document", "proofport-delete-account", "proofport-retention-worker"]) {
     assert.match(
       functionSection(name),
       /^\s*verify_jwt\s*=\s*false\s*$/m,
