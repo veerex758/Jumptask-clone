@@ -25,6 +25,7 @@ requests_seen=[]
 membership_actions=[]
 review_actions=[]
 issued_passports=[]
+scanned_uploads=[]
 team_members=[{
   "user_id":USER_ID,"role":"owner","created_at":"2026-12-11T12:00:00Z",
   "email":"onboarding@example.invalid","display_name":"Onboarding Supplier","is_owner":True
@@ -38,9 +39,12 @@ def base64url_json(value):
 RECOVERY_ACCESS_TOKEN=(
     base64url_json({"alg":"HS256","typ":"JWT"})+"."
     +base64url_json({"sub":USER_ID,"aud":"authenticated","role":"authenticated","exp":1893456000,"email":"onboarding@example.invalid"})
-    +".test-signature"
+    +".mock-signature"
 )
-updated_passwords=[]
+RECOVERY_REFRESH_TOKEN=base64.urlsafe_b64encode(os.urandom(24)).decode().rstrip("=")
+SIGNUP_TEST_PASSWORD="SignupTest-"+os.urandom(8).hex()+"!Aa9"
+RECOVERY_TEST_PASSWORD="RecoveryTest-"+os.urandom(8).hex()+"!Aa9"
+password_update_count=0
 
 def wait_for_server(process,timeout=30):
     deadline=time.monotonic()+timeout
@@ -58,6 +62,7 @@ def wait_for_server(process,timeout=30):
     raise TimeoutError(f"Vite did not start at {BASE_URL}: {last_error}")
 
 def supabase_route(route):
+    global password_update_count
     request=route.request
     path=request.url.removeprefix(SUPABASE_ORIGIN)
     method=request.method.upper()
@@ -69,17 +74,16 @@ def supabase_route(route):
         body=json.loads(request.post_data or "{}")
         name=body.get("data",{}).get("full_name","New Supplier Owner")
         route.fulfill(status=200,content_type="application/json",body=json.dumps({
-          "access_token":"onboarding-test-access-token","token_type":"bearer","expires_in":3600,
-          "expires_at":1893456000,"refresh_token":"onboarding-test-refresh-token",
+          "access_token":RECOVERY_ACCESS_TOKEN,"token_type":"bearer","expires_in":3600,
+          "expires_at":1893456000,"refresh_token":RECOVERY_REFRESH_TOKEN,
           "user":{"id":USER_ID,"aud":"authenticated","role":"authenticated","email":body.get("email","onboarding@example.invalid"),
           "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
           "user_metadata":{"full_name":name},"identities":[],"created_at":"2026-12-11T12:00:00Z","updated_at":"2026-12-11T12:00:00Z"}
         }))
         return
     if path.startswith("/auth/v1/user") and method in ("PUT","PATCH"):
-        payload=json.loads(request.post_data or "{}")
-        if payload.get("password"):
-            updated_passwords.append(payload["password"])
+        # Count the request only; never inspect or retain the submitted password.
+        password_update_count += 1
         route.fulfill(status=200,content_type="application/json",body=json.dumps({
           "id":USER_ID,"aud":"authenticated","role":"authenticated","email":"onboarding@example.invalid",
           "email_confirmed_at":"2026-12-11T12:00:00Z","app_metadata":{"provider":"email","providers":["email"]},
@@ -99,6 +103,16 @@ def supabase_route(route):
             route.fulfill(status=400,content_type="application/json",body=json.dumps({"message":"Unexpected test email"}))
             return
         route.fulfill(status=200,content_type="application/json",body=json.dumps({}))
+        return
+    if path.startswith("/functions/v1/proofport-scan-document") and method=="POST":
+        body=json.loads(request.post_data or "{}")
+        assert body.get("workspaceId")==WORKSPACE_ID
+        assert str(body.get("quarantinePath","")).startswith(WORKSPACE_ID+"/_quarantine/")
+        assert str(body.get("destinationPath","")).startswith(WORKSPACE_ID+"/")
+        scanned_uploads.append(body)
+        route.fulfill(status=200,content_type="application/json",body=json.dumps({
+          "success":True,"status":"clean","engine":"ClamAV"
+        }))
         return
     if path.startswith("/functions/v1/proofport-manage-members") and method=="POST":
         body=json.loads(request.post_data or "{}")
@@ -190,7 +204,7 @@ def supabase_route(route):
 
 env=os.environ.copy()
 env["VITE_SUPABASE_URL"]=SUPABASE_ORIGIN
-env["VITE_SUPABASE_PUBLISHABLE_KEY"]="sb_publishable_onboarding_browser_test_only"
+env["VITE_SUPABASE_PUBLISHABLE_KEY"]="test-publishable-placeholder-not-valid"
 log_file=tempfile.TemporaryFile(mode="w+t")
 process=subprocess.Popen(["npm","run","dev","--","--host",HOST,"--port",str(PORT),"--strictPort","--bypass-lock"],cwd=ROOT,env=env,stdout=log_file,stderr=subprocess.STDOUT,text=True)
 try:
@@ -212,7 +226,7 @@ try:
         page.locator("#auth-mode").select_option("signup")
         page.locator("#auth-name").fill("Onboarding Supplier")
         page.locator("#auth-email").fill("onboarding@example.invalid")
-        page.locator("#auth-password").fill("A-safe-test-password-2026")
+        page.locator("#auth-password").fill(SIGNUP_TEST_PASSWORD)
         page.locator("#auth-form button[type='submit']").click()
         page.locator("#welcome-title").wait_for(state="visible",timeout=20000)
         assert page.locator(".app").is_visible()
@@ -264,6 +278,7 @@ try:
         assert saved["website"]=="https://northstar.example"
         assert saved["identification_details"]=="RC-ONBOARD-2026"
         assert saved["logo_storage_path"].startswith(WORKSPACE_ID+"/branding/")
+        assert len(scanned_uploads)==1 and scanned_uploads[0]["contentType"]=="image/png"
 
         # Upload a synthetic PDF through the actual document-vault form. The
         # storage request and persisted metadata must be created by the app.
@@ -283,6 +298,7 @@ try:
         page.wait_for_function("document.querySelector('#sync-status')?.textContent === 'Saved'",timeout=20000)
         uploaded_document_id=page.locator("[data-download-doc]").first.get_attribute("data-download-doc")
         assert uploaded_document_id, "Uploaded document must appear in the private vault"
+        assert len(scanned_uploads)==2 and scanned_uploads[-1]["contentType"]=="application/pdf"
 
         page.on("dialog", lambda dialog: dialog.accept())
         # Return to Settings before testing the workspace team controls.
@@ -480,11 +496,11 @@ try:
         )
         recovery_page.goto(recovery_url,wait_until="networkidle",timeout=30000)
         recovery_page.locator("#auth-recovery-form").wait_for(state="visible",timeout=15000)
-        recovery_page.locator("#auth-new-password").fill("A-new-safe-password-2026")
-        recovery_page.locator("#auth-confirm-password").fill("A-new-safe-password-2026")
+        recovery_page.locator("#auth-new-password").fill(RECOVERY_TEST_PASSWORD)
+        recovery_page.locator("#auth-confirm-password").fill(RECOVERY_TEST_PASSWORD)
         recovery_page.locator("#auth-recovery-form button[type='submit']").click()
         recovery_page.wait_for_function("document.querySelector('#auth-recovery-form')?.hidden === true",timeout=15000)
-        assert updated_passwords==["A-new-safe-password-2026"], updated_passwords
+        assert password_update_count==1, "The recovery flow should submit exactly one password update."
         recovery_page.close()
 
         assert not errors,errors
