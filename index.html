@@ -966,11 +966,11 @@ tbody tr:hover td { background: #fafbff; }
       </section>
 
       <section class="page" id="page-billing">
-        <div class="heading-row"><div><div class="eyebrow">Workspace plan</div><h1>Plans & billing.</h1><div class="sub">The subscription data model is ready. No card will be charged from this screen until a payment provider and verified webhook flow are configured.</div></div><span class="pill self">Billing foundation</span></div>
+        <div class="heading-row"><div><div class="eyebrow">Workspace plan</div><h1>Plans & billing.</h1><div class="sub">Manage the plan for this supplier workspace. Paid checkout is currently paused while final payment verification safeguards are being completed.</div></div><span class="pill self">Billing foundation</span></div>
         <div class="card" style="margin-bottom:16px"><div class="card-head"><div><h3>Your current plan</h3><p>Plan status applies to the selected supplier workspace.</p></div></div><div class="passport-stats" style="max-width:760px"><div class="passport-stat"><span>Plan</span><b id="billing-current-plan">Founding pilot</b></div><div class="passport-stat"><span>Status</span><b id="billing-status">No paid subscription</b></div><div class="passport-stat"><span>Current period ends</span><b id="billing-period-end">Not scheduled</b></div><div class="passport-stat"><span>Workspace</span><b>Separate per business</b></div></div></div>
         <div id="billing-plans" class="grid billing-grid"></div>
         <div class="card" style="margin-top:16px"><div class="card-head"><div><h3>Recent payment activity</h3><p>Payment status is updated only by a verified server-side webhook.</p></div></div><div id="billing-attempts"><p>No payment attempts yet.</p></div></div>
-        <div id="billing-checkout-message" class="notice" style="margin-top:16px">Paid plan checkout is enabled only after approved NGN prices and Paystack test credentials are configured. A successful browser redirect alone never activates a plan.</div>
+        <div id="billing-checkout-message" class="notice" role="status" aria-live="polite" aria-atomic="true" style="margin-top:16px">Paid checkout is temporarily unavailable while payment verification is being completed. A successful browser redirect alone never activates a plan.</div>
         <div class="notice" style="margin-top:12px">The current integration activates a one-time paid period after Paystack confirms the amount, currency, reference and customer. Automatic recurring charges, refunds, invoices and tax receipts are not included yet.</div>
       </section>
       <section class="page" id="page-settings">
