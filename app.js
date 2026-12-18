@@ -1317,6 +1317,8 @@ window.startProofPortApp = async (supabase, user) => {
 
   function renderRetentionSettings(){
     const canManage=['owner','admin'].includes(activeRole);
+    const deleteCard=$('#delete-account-card');
+    if(deleteCard)deleteCard.hidden=!retentionSchemaReady;
     const fields=[['#retention-documents','documents_after_days'],['#retention-activity','activity_after_days'],['#retention-checklists','checklists_after_days']];
     for(const [selector,key] of fields){const control=$(selector);if(control){control.value=retentionPolicy[key]===null||retentionPolicy[key]===undefined?'':String(retentionPolicy[key]);control.disabled=!canManage;}}
     const button=$('#retention-save');if(button)button.disabled=!canManage||!retentionSchemaReady;
