@@ -27,6 +27,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Dependency security audit
         run: npm audit --audit-level=high
+      - name: Install private scanner/document-analysis dependencies
+        run: npm ci --prefix services/proofport-malware-scanner --no-audit --no-fund
+      - name: Audit private scanner/document-analysis dependencies
+        run: npm audit --prefix services/proofport-malware-scanner --audit-level=high
+      - name: Test private ClamAV adapter and document extraction
+        run: npm test --prefix services/proofport-malware-scanner
       - name: Type-check every ProofPort Edge Function
         run: |
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-initialize/index.ts

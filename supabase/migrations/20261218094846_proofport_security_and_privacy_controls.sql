@@ -26,6 +26,27 @@ set public = false,
     file_size_limit = 10485760,
     allowed_mime_types = excluded.allowed_mime_types;
 
+-- This ledger is written only by the server-side scanner after ClamAV reports
+-- clean and the object has been published to the clean bucket. AI extraction
+-- refuses files without a matching clean scan and SHA-256 fingerprint.
+create table if not exists public.proofport_document_scans (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  storage_path text not null,
+  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  scan_status text not null check (scan_status = 'clean'),
+  scanner text not null check (scanner = 'ClamAV'),
+  scanned_at timestamptz not null default now(),
+  unique (workspace_id, storage_path)
+);
+alter table public.proofport_document_scans enable row level security;
+revoke all on public.proofport_document_scans from public, anon, authenticated;
+grant select, insert, update on public.proofport_document_scans to service_role;
+drop policy if exists proofport_document_scans_deny_clients on public.proofport_document_scans;
+create policy proofport_document_scans_deny_clients
+on public.proofport_document_scans for all to anon, authenticated
+using (false) with check (false);
+
 -- All client uploads must enter quarantine. Only the service-role scanner
 -- function can publish into the clean bucket, so a client cannot bypass AV.
 drop policy if exists proofport_documents_insert_editor on storage.objects;
@@ -185,6 +206,9 @@ create schema if not exists proofport_rpc;
 revoke all on schema proofport_rpc from public, anon, authenticated;
 grant usage on schema proofport_rpc to authenticated, service_role;
 
+-- A free account owns one supplier workspace. An account with at least one
+-- current paid workspace may own up to five. The advisory lock serializes
+-- simultaneous workspace-creation requests across tabs and devices.
 create or replace function proofport_rpc.proofport_create_workspace_impl(p_name text)
 returns uuid
 language plpgsql
@@ -195,6 +219,9 @@ declare
   actor_id uuid;
   new_workspace_id uuid;
   safe_name text;
+  owned_workspace_count integer;
+  account_limit integer;
+  has_current_paid_workspace boolean;
 begin
   actor_id := auth.uid();
   safe_name := btrim(coalesce(p_name, ''));
@@ -203,6 +230,36 @@ begin
   end if;
   if char_length(safe_name) < 2 or char_length(safe_name) > 100 then
     raise exception 'Business name must be between 2 and 100 characters';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('proofport:owned-workspaces:' || actor_id::text, 0)
+  );
+
+  select count(*)::integer into owned_workspace_count
+  from public.workspaces w
+  where w.owner_id = actor_id;
+
+  select exists (
+    select 1
+    from public.workspaces w
+    join public.proofport_subscriptions s on s.workspace_id = w.id
+    where w.owner_id = actor_id
+      and s.status = 'active'
+      and s.plan_key in ('supplier','team','consultant')
+      and (s.current_period_end is null or s.current_period_end > pg_catalog.now())
+  ) into has_current_paid_workspace;
+
+  account_limit := case when has_current_paid_workspace then 5 else 1 end;
+  if owned_workspace_count >= account_limit then
+    raise exception using
+      errcode = 'P0001',
+      message = case
+        when has_current_paid_workspace then
+          'This paid account has reached its five-workspace limit.'
+        else
+          'Free accounts can own one supplier workspace. Activate a paid workspace plan to unlock up to five account-owned workspaces.'
+      end;
   end if;
 
   insert into public.workspaces(name, owner_id)

@@ -52,6 +52,14 @@
     .assistant-message-label{font-size:9px;font-weight:800;color:var(--muted);margin-bottom:6px}
     .assistant-message-content{font-size:11px;line-height:1.75;color:#34435d;white-space:pre-wrap;overflow-wrap:anywhere}
     .assistant-form{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:10px}
+    .assistant-document-selection{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--panel-soft,rgba(120,130,150,.04))}
+    .assistant-document-selection summary{cursor:pointer;font-size:11px;font-weight:700}
+    .assistant-document-picker{display:grid;gap:7px;max-height:190px;overflow:auto;margin:10px 0}
+    .assistant-document-option{display:flex;align-items:flex-start;gap:9px;padding:8px;border:1px solid var(--line);border-radius:8px;font-size:11px}
+    .assistant-document-option input{margin-top:3px}
+    .assistant-document-option-copy{display:grid;gap:3px;min-width:0}
+    .assistant-document-option-copy strong{overflow-wrap:anywhere}
+    .assistant-document-option-copy small{color:var(--muted);font-size:9px}
     .assistant-compose-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
     .assistant-privacy-note{margin:12px 0 0}
     .assistant-load-older{align-self:center;margin-bottom:8px}
@@ -931,20 +939,26 @@ tbody tr:hover td { background: #fafbff; }
           <section class="card assistant-chat-card" aria-label="Procurement assistant conversation">
             <div class="assistant-chat-heading">
               <div><h3 id="assistant-chat-title">New conversation</h3><p>Ask follow-up questions, revise drafts, or continue an earlier task.</p></div>
-              <span class="pill self">Saved chat</span>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small" id="assistant-test-connection" type="button">Test Groq connection</button><span class="pill self">Saved chat</span></div>
             </div>
             <button class="btn small assistant-load-older" id="assistant-load-older" type="button" hidden>Load earlier messages</button>
             <div id="assistant-messages" class="assistant-messages" role="log" aria-live="polite" aria-relevant="additions text">
               <div class="assistant-chat-empty"><strong>What are we working on today?</strong><p>Ask a question, prepare a procurement document, review missing evidence, or continue a previous task. Your conversation is saved automatically.</p></div>
             </div>
             <form id="assistant-form" class="assistant-form">
-              <div class="form-group"><label for="assistant-question">Your message</label><textarea id="assistant-question" rows="3" maxlength="8000" placeholder="e.g. Continue the procurement draft we were working on. Keep it for 10 office laptops and list any missing details."></textarea></div>
+              <div class="form-group"><label for="assistant-question">Your message</label><textarea id="assistant-question" rows="3" maxlength="8000" placeholder="e.g. Compare this CAC certificate with the buyer's registration requirement and identify any missing details."></textarea></div>
+              <details class="assistant-document-selection">
+                <summary>Attach workspace documents for content analysis (optional)</summary>
+                <p class="footer-note">Nothing is shared by default. Select up to four files. Selected files must have a verified clean ClamAV scan; supported PDF, DOCX, XLSX and CSV text is extracted and sent to Groq for this message only.</p>
+                <div id="assistant-document-picker" class="assistant-document-picker"></div>
+                <p class="footer-note" id="assistant-document-selection-note">No file contents selected. Groq receives workspace metadata and your conversation only.</p>
+              </details>
               <div class="assistant-compose-footer"><span class="footer-note" id="assistant-mode">New conversation · messages save when you send</span><button class="btn primary" id="assistant-submit" type="submit">Send message</button></div>
             </form>
-            <p class="footer-note assistant-privacy-note">Conversation messages are saved so you can return and continue later. Your chats are private to your signed-in account. Workspace file contents are not sent to the assistant; only the permitted workspace metadata is used.</p>
+            <p class="footer-note assistant-privacy-note">Conversation messages are saved so you can return and continue later. Your chats are private to your signed-in account and workspace. By default no file contents are sent to Groq; only workspace metadata and this conversation are used. File contents are sent only for files you explicitly select for an individual message, after a verified clean malware scan. The selection is not remembered for your next message.</p>
           </section>
         </div>
-        <div class="callout">AI-generated replies require the secured procurement-assistant Edge Function and a Groq API key configured server-side. The assistant can use earlier messages in the active conversation, but it must still distinguish conversation drafts from buyer-issued documents and unverified workspace evidence.</div>
+        <div class="callout">Use “Test Groq connection” to confirm the deployed server can reach Groq. The test sends no workspace data. Document analysis is available only after the private malware scanner is deployed and the selected file has a clean scan record.</div>
       </section>
       <section class="page" id="page-help">
         <div class="heading-row"><div><div class="eyebrow">Help centre</div><h1>Help & support.</h1><div class="sub">Practical guidance for setting up a supplier workspace, organising evidence and preparing buyer-specific submissions.</div></div></div>

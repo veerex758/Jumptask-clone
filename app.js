@@ -40,6 +40,7 @@ window.startProofPortApp = async (supabase, user) => {
   let assistantHasOlderMessages=false;
   let assistantOldestMessageAt=null;
   let assistantBusy=false;
+  const selectedAssistantDocumentIds=new Set();
 
   const BUCKET='proofport-documents';
   const QUARANTINE_BUCKET='proofport-quarantine';
@@ -292,6 +293,60 @@ window.startProofPortApp = async (supabase, user) => {
       host.append(button);
     }
   }
+  function renderAssistantDocumentPicker(){
+    const host=$('#assistant-document-picker');
+    if(!host)return;
+    host.replaceChildren();
+    if(!state.documents.length){
+      const empty=document.createElement('p');
+      empty.className='footer-note';
+      empty.textContent='No workspace documents are available yet.';
+      host.append(empty);
+      return;
+    }
+    const supported=new Set([
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/csv'
+    ]);
+    for(const doc of state.documents){
+      const row=document.createElement('label');
+      row.className='assistant-document-option';
+      const checkbox=document.createElement('input');
+      checkbox.type='checkbox';
+      checkbox.value=doc.id;
+      checkbox.checked=selectedAssistantDocumentIds.has(doc.id);
+      checkbox.disabled=!supported.has(doc.type);
+      checkbox.addEventListener('change',()=>{
+        if(checkbox.checked){
+          if(selectedAssistantDocumentIds.size>=4){
+            checkbox.checked=false;
+            toast('Select no more than four documents for one AI review.');
+            return;
+          }
+          selectedAssistantDocumentIds.add(doc.id);
+        }else selectedAssistantDocumentIds.delete(doc.id);
+        const note=$('#assistant-document-selection-note');
+        if(note)note.textContent=selectedAssistantDocumentIds.size
+          ?selectedAssistantDocumentIds.size+' selected · only these files will be scanned, extracted and shared with Groq for this message.'
+          :'No file contents selected. Groq receives workspace metadata and your conversation only.';
+      });
+      const details=document.createElement('span');
+      details.className='assistant-document-option-copy';
+      const name=document.createElement('strong');
+      name.textContent=doc.name||'Untitled document';
+      const meta=document.createElement('small');
+      meta.textContent=(doc.category||'Uncategorised')+' · '+(doc.type||'unknown type')+(supported.has(doc.type)?'':' · text extraction unavailable');
+      details.append(name,meta);
+      row.append(checkbox,details);
+      host.append(row);
+    }
+    const note=$('#assistant-document-selection-note');
+    if(note)note.textContent=selectedAssistantDocumentIds.size
+      ?selectedAssistantDocumentIds.size+' selected · only these files will be scanned, extracted and shared with Groq for this message.'
+      :'No file contents selected. Groq receives workspace metadata and your conversation only.';
+  }
   function renderAssistantMessages(){
     const host=$('#assistant-messages');
     if(!host)return;
@@ -385,6 +440,8 @@ window.startProofPortApp = async (supabase, user) => {
     assistantMessages=[];
     assistantHasOlderMessages=false;
     assistantOldestMessageAt=null;
+    selectedAssistantDocumentIds.clear();
+    renderAssistantDocumentPicker();
     renderAssistantHistory();
     renderAssistantMessages();
     const mode=$('#assistant-mode');
@@ -397,6 +454,10 @@ window.startProofPortApp = async (supabase, user) => {
     const question=$('#assistant-question').value.trim();
     if(question.length<3){toast('Write at least 3 characters before sending.');return}
     if(question.length>8000){toast('A message can contain up to 8,000 characters.');return}
+    const selectedDocumentIds=[...selectedAssistantDocumentIds];
+    if(selectedDocumentIds.length>4){toast('Select no more than four documents for one AI review.');return}
+    selectedAssistantDocumentIds.clear();
+    renderAssistantDocumentPicker();
     const submit=$('#assistant-submit');
     const mode=$('#assistant-mode');
     const previousConversationId=assistantActiveConversationId;
@@ -410,7 +471,7 @@ window.startProofPortApp = async (supabase, user) => {
     if(mode)mode.textContent='Saving message and continuing your conversation…';
     try{
       const {data,error}=await supabase.functions.invoke('procurement-assistant',{
-        body:{workspaceId,question,conversationId:assistantActiveConversationId}
+        body:{workspaceId,question,conversationId:assistantActiveConversationId,documentIds:selectedDocumentIds}
       });
       if(error){
         let message=error.message||'The assistant could not complete your request.';
@@ -428,7 +489,7 @@ window.startProofPortApp = async (supabase, user) => {
       assistantActiveConversationId=data.conversationId;
       await refreshAssistantConversations();
       await openAssistantConversation(data.conversationId);
-      if(mode)mode.textContent='Saved conversation · Groq AI · workspace metadata only';
+      if(mode)mode.textContent='Saved conversation · Groq AI · '+(selectedDocumentIds.length?selectedDocumentIds.length+' selected document(s) analysed':'workspace metadata only');
     }catch(error){
       if(assistantActiveConversationId){
         try{
@@ -452,6 +513,30 @@ window.startProofPortApp = async (supabase, user) => {
     }
   }
 
+  $('#assistant-test-connection')?.addEventListener('click',async()=>{
+    const button=$('#assistant-test-connection');
+    const mode=$('#assistant-mode');
+    button.disabled=true;
+    const previous=button.textContent;
+    button.textContent='Testing Groq…';
+    if(mode)mode.textContent='Sending a minimal connection check. No workspace files or conversation text will be sent.';
+    try{
+      const {data,error}=await supabase.functions.invoke('procurement-assistant',{body:{workspaceId,testConnection:true}});
+      if(error||!data?.success||data.provider!=='groq'||data.responseReceived!==true||data.responseVerified!==true){
+        let message=data?.error||error?.message||'Groq did not return a valid response.';
+        if(error){try{const details=await error.context?.clone?.().json();message=details?.error||message}catch{}}
+        throw new Error(message);
+      }
+      if(mode)mode.textContent='Groq connection verified · '+data.model+' · '+data.latencyMs+' ms';
+      toast('Groq returned a live response successfully.');
+    }catch(error){
+      if(mode)mode.textContent='Groq connection test failed · '+(error.message||'Please retry');
+      toast(error.message||'Groq connection test failed.');
+    }finally{
+      button.disabled=false;
+      button.textContent=previous;
+    }
+  });
   function openModal(name){$('#'+name).classList.add('open')}
   function closeModal(name){$('#'+name).classList.remove('open')}
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
@@ -1591,7 +1676,14 @@ window.startProofPortApp = async (supabase, user) => {
       if(!data)throw new Error('The database did not return a new workspace ID.');
       localStorage.setItem(`proofport-active-workspace:${user.id}`,data);
       window.location.reload();
-    }catch(error){toast(`Could not create business: ${error.message}`);button.disabled=false}
+    }catch(error){
+      const detail=String(error?.message||'').includes('Free accounts can own one supplier workspace')
+        ?'Free accounts can own one supplier workspace. Activate a paid plan on an existing workspace to unlock the account-level workspace allowance.'
+        :String(error?.message||'').includes('five-workspace limit')
+          ?'This account has reached its five-workspace limit.'
+          :`Could not create business: ${error.message}`;
+      toast(detail);button.disabled=false
+    }
   });
   $('#billing-plans')?.addEventListener('click',async event=>{
     const button=event.target.closest('[data-buy-plan]');
@@ -1621,6 +1713,7 @@ window.startProofPortApp = async (supabase, user) => {
   $('#assistant-new-chat')?.addEventListener('click',startNewAssistantConversation);
   $('#assistant-load-older')?.addEventListener('click',loadOlderAssistantMessages);
   render();
+  renderAssistantDocumentPicker();
   const returnedParams=new URLSearchParams(location.search);
   const returnedReference=returnedParams.get('reference')||returnedParams.get('trxref');
   if(returnedReference){

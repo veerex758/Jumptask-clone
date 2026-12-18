@@ -389,3 +389,27 @@ Do not run `supabase db push` from this ProofPort repository against the current
 - Account deletion requires a recent password re-authentication and typed confirmation. It refuses deletion when the account owns a workspace with other members or still belongs to a workspace owned by another team. Sole-member workspaces and files are removed via the Storage API before the Auth user is deleted. Payment and audit actor references are set NULL so historical records can remain without the deleted account foreign key.
 - Supabase Auth leaked-password protection remains an Auth-project setting, not an application feature. The ProofPort Supabase organization is currently on the Free plan; Supabase lists this HaveIBeenPwned-backed control as unavailable on Free and included on Pro and above. It cannot be enabled on the current plan. Do not represent the database advisor warning as resolved. A plan change requires explicit approval; no upgrade was made.
 - The code-level and database checks in this branch are an internal security review, not an independent external penetration test or compliance certification. A separate third-party assessment remains recommended before public launch.
+
+
+## AI document analysis and usage accounting (18 December 2026)
+
+- The assistant accepts up to four explicitly selected files per message. It checks tenant membership, requires a matching clean ClamAV scan record, verifies SHA-256 against the scanned object, and requests bounded text extraction from the authenticated private document service. No document contents or document filenames are sent to Groq by default; unselected document libraries are summarized only by a count.
+- PDF, DOCX, XLSX and CSV selectable text are supported. PDF text extraction is limited to 6 MB and 25 pages; Office ZIP expansion is capped per entry and CSV/Office output is limited to 12,000 characters per file. Scanned-image PDFs and images are not OCR'd and are not represented as analyzed. Text extracted from documents is untrusted data and is protected against prompt-injection instructions in the model system prompt.
+- Document extraction runs in the same private Node/ClamAV service rather than in the Supabase Edge Function. Supabase Edge Functions have a 256 MB worker memory limit and a 2-second CPU budget; CPU-heavy parsing inside the hosted Edge Function risks resource-limit failures. See the current Supabase limits: https://supabase.com/docs/guides/functions/limits.
+- AI usage reservations are atomic per workspace and user. Reservations count while active; failed pre-delivery requests are released; saved replies are settled as completed. Expired reservations are released on the next claim. Existing historical usage rows remain completed.
+- Workspace creation is account-owned, not workspace-member-count based: Free accounts may own one workspace; accounts with an active paid workspace subscription may own up to five. A per-user advisory transaction lock makes the check atomic across devices.
+- Live Groq provider responses still require the migrations and updated function to be deployed and the user to run the in-app "Test Groq connection" action. Automated unit/type checks do not prove that the live secret, model and provider account are valid.
+
+## Live security and AI rollout status (18 December 2026)
+
+The following changes have been applied to the ProofPort production database:
+
+- `proofport_create_workspace(text)` is now a `SECURITY INVOKER` wrapper around a non-exposed helper. Free accounts can own one workspace; accounts with an active paid supplier/team/consultant workspace can own up to five. The check uses a transaction advisory lock. The clean document Storage insert policy was verified unchanged.
+- AI usage reservations and settlement are live. Existing usage remains counted as completed history. New requests reserve quota after context loading; failed requests release it; saved answers consume it. Reserve and settle RPCs are service-role-only.
+- `proofport_set_requirement_review(...)` is now a `SECURITY INVOKER` wrapper around a private workspace-checked helper. The database security advisor no longer reports authenticated-executable `SECURITY DEFINER` functions.
+
+The current security advisor still reports leaked-password protection disabled. This is an Auth-project plan/configuration feature and has not been enabled or upgraded.
+
+The procurement assistant is deployed as Edge Function version 16 with JWT verification enabled. It now supports metadata-only workspace context by default, a non-billable Groq connectivity diagnostic, and explicit per-message document selection. The private scanner host, scan-ledger migration and scan Edge Function are not yet deployed. Until then, selected-document analysis returns a fail-closed error and does not transmit file contents to Groq. No real Groq provider response has been confirmed through a signed-in browser session in this release.
+
+The ClamAV + private text-extraction container, HTTPS reverse proxy, and synthetic EICAR acceptance script are in the repository. No host was provisioned and the real EICAR test has not run because no connected container host or Docker runtime was available. Keep the existing direct document upload policy active until the service is hosted, secrets are configured and the coordinated quarantine migration/Edge Function cutover is ready.

@@ -28,6 +28,10 @@ select set_config('proofport.member.delete_granted',
   has_table_privilege('authenticated','public.workspace_members','DELETE')::text,true);
 select set_config('proofport.member.create_workspace_rpc_granted',
   has_function_privilege('authenticated','public.proofport_create_workspace(text)','EXECUTE')::text,true);
+update public.proofport_subscriptions
+set plan_key='consultant',status='active',current_period_end=now()+interval '30 days'
+where workspace_id=current_setting('proofport.member.workspace_a')::uuid;
+
 select set_config('proofport.member.created_workspace',
   public.proofport_create_workspace('Secondary supplier workspace')::text,true);
 reset role;

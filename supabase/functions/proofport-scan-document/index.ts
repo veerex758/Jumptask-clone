@@ -151,6 +151,23 @@ Deno.serve(async (request: Request) => {
     return json({ error: "The clean document could not be published to private storage. Please retry." }, 409);
   }
 
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const { error: ledgerError } = await admin.from("proofport_document_scans").upsert({
+    workspace_id: workspaceId,
+    storage_path: destinationPath,
+    sha256,
+    scan_status: "clean",
+    scanner: "ClamAV",
+    scanned_at: new Date().toISOString(),
+  }, { onConflict: "workspace_id,storage_path" });
+  if (ledgerError) {
+    const { error: rollbackError } = await admin.storage.from(CLEAN_BUCKET).remove([destinationPath]);
+    if (rollbackError) console.error("Could not roll back clean object after scan-ledger failure", rollbackError.message);
+    await removeQuarantine();
+    return json({ error: "The scan result could not be recorded securely. The document was not approved." }, 503);
+  }
+
   await removeQuarantine();
-  return json({ success: true, status: "clean", engine: "ClamAV" }, 200);
+  return json({ success: true, status: "clean", engine: "ClamAV", sha256 }, 200);
 });

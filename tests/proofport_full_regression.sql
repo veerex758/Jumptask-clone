@@ -677,6 +677,11 @@ select set_config('proofport.member.workspace_a',
 select set_config('proofport.member.workspace_b',
   (select workspace_id::text from public.workspace_members where user_id='74747474-7474-4747-8747-747474747474' and role='owner' limit 1),true);
 
+-- This fixture tests the paid multi-workspace allowance.
+update public.proofport_subscriptions
+set plan_key='consultant',status='active',current_period_end=now()+interval '30 days'
+where workspace_id=current_setting('proofport.member.workspace_a')::uuid;
+
 set local role authenticated;
 select set_config('request.jwt.claim.sub','73737373-7373-4737-8737-737373737373',true);
 select set_config('request.jwt.claims','{"sub":"73737373-7373-4737-8737-737373737373","role":"authenticated"}',true);
@@ -751,6 +756,16 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','77777777-7777-4777-8777-777777777777',true);
 select set_config('request.jwt.claims','{"sub":"77777777-7777-4777-8777-777777777777","role":"authenticated"}',true);
 
+-- The fixture account has an active paid subscription before creating its
+-- second owned workspace, which is subject to the account-level cap.
+reset role;
+update public.proofport_subscriptions
+set plan_key='consultant',status='active',current_period_end=now()+interval '30 days'
+where workspace_id in (
+  select wm.workspace_id from public.workspace_members wm
+  where wm.user_id='77777777-7777-4777-8777-777777777777' and wm.role='owner'
+);
+set local role authenticated;
 -- Create the second business through the same RPC used by the application.
 select public.proofport_create_workspace('Consultant client two');
 
@@ -1845,6 +1860,15 @@ select jsonb_build_object(
       and policyname='proofport_documents_insert_editor' and cmd='INSERT'
   ),
   'quarantine_bucket_ten_mb', coalesce((select file_size_limit=10485760 from storage.buckets where id='proofport-quarantine'),false),
+  'scan_ledger_rls_enabled', coalesce((select relrowsecurity from pg_class where oid='public.proofport_document_scans'::regclass),false),
+  'scan_ledger_client_read_denied', not has_table_privilege('authenticated','public.proofport_document_scans','SELECT'),
+  'scan_ledger_service_role_insert', has_table_privilege('service_role','public.proofport_document_scans','INSERT'),
+  'ai_reserve_rpc_service_only', has_function_privilege('service_role','public.proofport_reserve_ai_request(uuid,uuid,integer,integer)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_reserve_ai_request(uuid,uuid,integer,integer)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_reserve_ai_request(uuid,uuid,integer,integer)','EXECUTE'),
+  'ai_settle_rpc_service_only', has_function_privilege('service_role','public.proofport_settle_ai_request(uuid,boolean,text,text,text)','EXECUTE')
+    and not has_function_privilege('authenticated','public.proofport_settle_ai_request(uuid,boolean,text,text,text)','EXECUTE')
+    and not has_function_privilege('anon','public.proofport_settle_ai_request(uuid,boolean,text,text,text)','EXECUTE'),
   'quarantine_upload_member_policy', exists (
     select 1 from pg_policies where schemaname='storage' and tablename='objects'
       and policyname='proofport_quarantine_insert_member' and cmd='INSERT'
@@ -1876,3 +1900,8 @@ select jsonb_build_object(
       and pg_get_constraintdef(oid) ilike '%ON DELETE SET NULL%'
   )
 ) as proofport_security_privacy_catalog_results;
+
+-- New rollback-only regression suites for the revised usage meter and
+-- account-level workspace-creation limits.
+\ir proofport_ai_usage_reservations.sql
+\ir proofport_workspace_creation_limits.sql
