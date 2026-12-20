@@ -23,31 +23,27 @@ This verifies the adapter against a real ClamAV engine, but it does not verify t
 
 ## Manual database backup
 
-Supabase Free does not provide automatic daily database backups. Use a local workstation with the Supabase CLI and a securely stored database connection string.
+Supabase Free projects should be exported regularly with the Supabase CLI and kept off-site. This repository includes a helper at scripts/proofport/backup-live-database.sh.
 
-1. Install/update the Supabase CLI and check the current db dump help before using commands.
-2. Obtain the database connection string from the Supabase dashboard's Connect panel. Do not paste it into chat, source code, shell history, or a GitHub file.
-3. Set it only in the current shell as SUPABASE_DB_URL.
-4. Create separate roles, schema, and data dumps with the CLI's --db-url option:
+Use a local workstation with the Supabase CLI, PostgreSQL connection details from the Supabase dashboard's Connect panel, and a second encrypted storage location.
 
-    umask 077
-    mkdir -p "$HOME/proofport-backups"
-    chmod 700 "$HOME/proofport-backups"
-    backup_dir="$HOME/proofport-backups/$(date -u +%Y%m%dT%H%M%SZ)"
-    mkdir -m 700 "$backup_dir"
+1. From the Supabase dashboard, copy the project's Session Pooler connection string and database password. Do not paste the URL into chat, source code, shell history, a GitHub issue, or a commit.
+2. In your local terminal, read the connection URL silently so it is not echoed or saved as a command argument in your shell history:
 
-    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/roles.sql" --role-only
-    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/schema.sql"
-    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/data.sql" --data-only --use-copy -x "storage.buckets_vectors" -x "storage.vector_indexes"
+    read -rsp "Supabase database URL: " SUPABASE_DB_URL
+    export SUPABASE_DB_URL
+    printf '\\n'
+    bash scripts/proofport/backup-live-database.sh
+    unset SUPABASE_DB_URL
 
-5. Record the CLI version, UTC backup time, file sizes, and SHA-256 hashes in a separate manifest. Never put credentials or secret values in the manifest.
-6. Copy the backup directory to a second encrypted device or encrypted storage location that is not the same machine. Do not commit database dumps to GitHub or attach them to an issue/PR.
-7. Keep backups access-restricted. Retention and deletion of old backups must follow a written schedule.
+3. The script creates restricted local files for roles, schema, and data, plus a SHA-256 manifest and file-size list. It does not upload or commit them.
+4. Copy the backup directory to a second encrypted device or encrypted storage location that is not the same machine. Keep access restricted and follow a written retention/deletion schedule.
 
 Important limits:
-- The CLI database dump excludes Supabase-managed schemas including auth and storage, and the default schema dump does not contain data or custom roles. That is why roles, schema, and data are exported separately.
-- Database dumps do not include file bytes stored through Supabase Storage. Those objects require a separate authenticated export/copy and integrity check.
-- The automated CI restore smoke test verifies that a synthetic ProofPort-like schema and its rows can be dumped and restored into a separate local database. It is not a full live-project restore. A complete disaster-recovery backup still requires Auth recovery, Storage object export, project settings/secrets recreation, and a successful isolated full restore.
+- The Supabase CLI logical dump excludes managed schemas including auth and storage. The default schema dump also excludes data and custom roles, which is why the script exports roles, schema, and data separately.
+- Database dumps do not include Storage object bytes. Those objects need a separate authenticated export/copy and integrity check.
+- The exports do not recreate Auth users, Edge Function deployments, project settings or secrets. Never put secret values into the backup folder or GitHub.
+- This procedure is not a complete disaster-recovery backup until Auth recovery, Storage object export, project settings/secrets recreation, and a successful isolated full restore have been documented and tested.
 
 ## Restore drill (isolated environment only)
 
