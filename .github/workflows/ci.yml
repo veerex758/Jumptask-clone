@@ -91,6 +91,8 @@ jobs:
 
           export PROOFPORT_SCANNER_URL="http://127.0.0.1:8080"
           node services/proofport-malware-scanner/eicar-acceptance.mjs
+      - name: Check operational shell scripts
+        run: bash -n scripts/proofport/backup-live-database.sh scripts/proofport/backup-restore-smoke.sh tests/run-proofport-db-regressions.sh
       - name: Type-check every ProofPort Edge Function
         run: |
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-initialize/index.ts
