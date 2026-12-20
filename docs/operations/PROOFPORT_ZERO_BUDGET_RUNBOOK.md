@@ -28,7 +28,7 @@ Supabase Free does not provide automatic daily database backups. Use a local wor
 1. Install/update the Supabase CLI and check the current db dump help before using commands.
 2. Obtain the database connection string from the Supabase dashboard's Connect panel. Do not paste it into chat, source code, shell history, or a GitHub file.
 3. Set it only in the current shell as SUPABASE_DB_URL.
-4. Create separate roles, schema, and data dumps using the CLI's current --remote syntax:
+4. Create separate roles, schema, and data dumps with the CLI's --db-url option:
 
     umask 077
     mkdir -p "$HOME/proofport-backups"
@@ -36,9 +36,9 @@ Supabase Free does not provide automatic daily database backups. Use a local wor
     backup_dir="$HOME/proofport-backups/$(date -u +%Y%m%dT%H%M%SZ)"
     mkdir -m 700 "$backup_dir"
 
-    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/roles.sql" --role-only
-    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/schema.sql"
-    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/data.sql" --data-only --use-copy
+    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/roles.sql" --role-only
+    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/schema.sql"
+    supabase db dump --db-url "$SUPABASE_DB_URL" -f "$backup_dir/data.sql" --data-only --use-copy -x "storage.buckets_vectors" -x "storage.vector_indexes"
 
 5. Record the CLI version, UTC backup time, file sizes, and SHA-256 hashes in a separate manifest. Never put credentials or secret values in the manifest.
 6. Copy the backup directory to a second encrypted device or encrypted storage location that is not the same machine. Do not commit database dumps to GitHub or attach them to an issue/PR.
@@ -47,7 +47,7 @@ Supabase Free does not provide automatic daily database backups. Use a local wor
 Important limits:
 - The CLI database dump excludes Supabase-managed schemas including auth and storage, and the default schema dump does not contain data or custom roles. That is why roles, schema, and data are exported separately.
 - Database dumps do not include file bytes stored through Supabase Storage. Those objects require a separate authenticated export/copy and integrity check.
-- This procedure alone is not a complete disaster-recovery backup until Auth recovery, Storage object export, project settings/secrets recreation, and a successful restore drill have been documented and tested.
+- The automated CI restore smoke test verifies that a synthetic ProofPort-like schema and its rows can be dumped and restored into a separate local database. It is not a full live-project restore. A complete disaster-recovery backup still requires Auth recovery, Storage object export, project settings/secrets recreation, and a successful isolated full restore.
 
 ## Restore drill (isolated environment only)
 
@@ -61,7 +61,7 @@ Do not test a restore against the shared live ProofPort/Commerce project.
 6. Run database regression tests and application smoke tests against the isolated target.
 7. Record duration, missing items, and whether the application can read a known synthetic document.
 
-A backup is not proven until restoration succeeds.
+A backup is not proven until restoration succeeds. The CI synthetic restore check is a format/integrity smoke test only; it does not prove a full Supabase project restore.
 
 ## Scheduled jobs and recovery checks
 
