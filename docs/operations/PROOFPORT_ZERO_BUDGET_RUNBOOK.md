@@ -32,7 +32,7 @@ Use a local workstation with the Supabase CLI, PostgreSQL connection details fro
 
     read -rsp "Supabase database URL: " SUPABASE_DB_URL
     export SUPABASE_DB_URL
-    printf '\\n'
+    printf '\n'
     bash scripts/proofport/backup-live-database.sh
     unset SUPABASE_DB_URL
 
