@@ -177,6 +177,67 @@ begin
       where payload_sha256=repeat('a',64) and status='processed') <> 1 then
     raise exception 'Duplicate finalization created more than one processed webhook receipt';
   end if;
+
+  -- A verified response must also match the persisted attempt's amount,
+  -- currency and customer email before the subscription can be activated.
+  insert into public.proofport_payment_attempts(
+    workspace_id,created_by,provider,reference,plan_key,amount_minor,currency,customer_email,status
+  ) values
+    (current_setting('proofport.payment_test.workspace_id')::uuid,
+     '56565656-5656-4656-8656-565656565656','paystack',
+     'PP-QA-AMOUNT-MISMATCH-56565656','supplier',123400,'NGN','paystack-test@example.invalid','pending'),
+    (current_setting('proofport.payment_test.workspace_id')::uuid,
+     '56565656-5656-4656-8656-565656565656','paystack',
+     'PP-QA-CURRENCY-MISMATCH-56565656','supplier',123400,'NGN','paystack-test@example.invalid','pending'),
+    (current_setting('proofport.payment_test.workspace_id')::uuid,
+     '56565656-5656-4656-8656-565656565656','paystack',
+     'PP-QA-CUSTOMER-MISMATCH-56565656','supplier',123400,'NGN','paystack-test@example.invalid','pending');
+
+  if public.proofport_finalize_paystack_payment(
+      'PP-QA-AMOUNT-MISMATCH-56565656','999002',repeat('b',64),'charge.success',
+      123399,'NGN','paystack-test@example.invalid',null
+    )->>'reason' <> 'transaction_mismatch' then
+    raise exception 'Amount mismatch was not rejected';
+  end if;
+
+  if public.proofport_finalize_paystack_payment(
+      'PP-QA-CURRENCY-MISMATCH-56565656','999003',repeat('c',64),'charge.success',
+      123400,'USD','paystack-test@example.invalid',null
+    )->>'reason' <> 'transaction_mismatch' then
+    raise exception 'Currency mismatch was not rejected';
+  end if;
+
+  if public.proofport_finalize_paystack_payment(
+      'PP-QA-CUSTOMER-MISMATCH-56565656','999004',repeat('d',64),'charge.success',
+      123400,'NGN','different-customer@example.invalid',null
+    )->>'reason' <> 'transaction_mismatch' then
+    raise exception 'Customer mismatch was not rejected';
+  end if;
+
+  if (select count(*) from public.proofport_payment_attempts
+      where reference in (
+        'PP-QA-AMOUNT-MISMATCH-56565656',
+        'PP-QA-CURRENCY-MISMATCH-56565656',
+        'PP-QA-CUSTOMER-MISMATCH-56565656'
+      )
+      and status='failed'
+      and error_code='verified_transaction_mismatch') <> 3 then
+    raise exception 'Payment mismatch cases did not move all three attempts to failed';
+  end if;
+
+  if (select count(*) from public.proofport_webhook_events
+      where payload_sha256 in (repeat('b',64),repeat('c',64),repeat('d',64))
+        and status='failed') <> 3 then
+    raise exception 'Payment mismatch receipts were not all marked failed';
+  end if;
+
+  if exists (
+    select 1 from public.proofport_subscriptions
+    where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid
+      and (plan_key <> 'free' or status <> 'free')
+  ) then
+    raise exception 'A mismatched payment activated the subscription';
+  end if;
 end
 $test$;
 
