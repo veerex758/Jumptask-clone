@@ -11,6 +11,7 @@ permissions:
 jobs:
   app-checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,6 +34,63 @@ jobs:
         run: npm audit --prefix services/proofport-malware-scanner --audit-level=high
       - name: Test private ClamAV adapter and document extraction
         run: npm test --prefix services/proofport-malware-scanner
+      - name: Run real ClamAV clean-file and EICAR acceptance tests
+        shell: bash
+        env:
+          PROOFPORT_MALWARE_SCANNER_TOKEN: proofport-ci-only-token-not-for-production-000000000000000000000000
+          CLAMAV_HOST: 127.0.0.1
+          CLAMAV_PORT: "3310"
+          PORT: "8080"
+        run: |
+          set -euo pipefail
+          container="proofport-ci-clamav"
+          scanner_pid=""
+          cleanup() {
+            if [[ -n "$scanner_pid" ]]; then
+              kill "$scanner_pid" 2>/dev/null || true
+            fi
+            docker rm --force "$container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run --detach --name "$container" \
+            --publish 127.0.0.1:3310:3310 \
+            clamav/clamav:1.5.5
+
+          ready=0
+          for attempt in $(seq 1 120); do
+            if docker exec "$container" clamdscan --ping 5 >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$ready" -ne 1 ]]; then
+            docker logs --tail 100 "$container" || true
+            echo "ClamAV did not become ready within the CI startup window." >&2
+            exit 1
+          fi
+
+          node services/proofport-malware-scanner/server.mjs \
+            > "$RUNNER_TEMP/proofport-scanner.log" 2>&1 &
+          scanner_pid="$!"
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/healthz >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" -ne 1 ]]; then
+            cat "$RUNNER_TEMP/proofport-scanner.log" || true
+            echo "ProofPort scanner adapter did not become ready." >&2
+            exit 1
+          fi
+
+          export PROOFPORT_SCANNER_URL="http://127.0.0.1:8080"
+          node services/proofport-malware-scanner/eicar-acceptance.mjs
       - name: Type-check every ProofPort Edge Function
         run: |
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-initialize/index.ts
