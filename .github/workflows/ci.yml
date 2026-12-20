@@ -139,6 +139,7 @@ jobs:
             exit 1
           fi
           PROOFPORT_DATABASE_URL="$db_url" npm run test:db
+          PROOFPORT_DATABASE_URL="$db_url" bash scripts/proofport/backup-restore-smoke.sh
       - name: Stop isolated local Supabase stack
         if: always()
         run: supabase stop --no-backup || true
