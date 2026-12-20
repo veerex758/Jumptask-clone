@@ -139,6 +139,15 @@ jobs:
             exit 1
           fi
           PROOFPORT_DATABASE_URL="$db_url" npm run test:db
+      - name: Run isolated backup/restore smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_url="$(supabase status -o env | sed -n 's/^DB_URL=//p' | tr -d '"')"
+          if [[ -z "$db_url" ]]; then
+            echo "Supabase CLI did not return DB_URL for backup/restore test." >&2
+            exit 1
+          fi
           PROOFPORT_DATABASE_URL="$db_url" bash scripts/proofport/backup-restore-smoke.sh
       - name: Stop isolated local Supabase stack
         if: always()
