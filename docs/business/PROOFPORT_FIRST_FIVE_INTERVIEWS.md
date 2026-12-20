@@ -10,11 +10,11 @@ These five organisations are public research leads, not confirmed prospects or c
 
 | Priority | Organisation | Why it is relevant | Public contact route |
 | --- | --- | --- | --- |
-| 1 | SORA Consults & Business Limited | Abuja procurement advisory, bid preparation, compliance packs, registration and post-submission support. Strongest fit for multi-client document workflows. | https://www.soraconsult.com.ng/contact |
-| 2 | CapitalXPath Consulting Limited | Abuja consultancy offering bid writing, RFP/RFQ responses and support to contractors and SMEs. | info@capitalxpathconsulting.com; https://capitalxpathconsulting.com/ |
-| 3 | TAHEV Consult | Abuja procurement and supply consulting serving business procurement needs. | info@tahevconsult.com; https://www.tahevconsult.com/ |
-| 4 | BidQ Limited | Nigerian business/project consultancy with offices in Lagos and Abuja. Useful to test whether the pain extends beyond tender-only firms. | bidqltd@bidqltd.com; https://www.bidqltd.com/contact.html |
-| 5 | Stiemfield Global Convergence | Abuja-based bid strategy and management consultancy serving SMEs, startups, NGOs and social enterprises. | asarpaul8@gmail.com; https://stiemfield.com/ |
+| 1 | SORA Consults & Business Limited | Abuja procurement advisory, bid preparation, compliance packs, registration and post-submission support. Strongest fit for multi-client document workflows. | soraconsultng@gmail.com; +234 816 582 9368; https://www.soraconsult.com.ng/contact |
+| 2 | CapitalXPath Consulting Limited | Abuja consultancy offering bid writing, RFP/RFQ responses and support to contractors and SMEs. | info@capitalxpathconsulting.com; +234 814 762 1526; https://capitalxpathconsulting.com/ |
+| 3 | TAHEV Consult | Abuja procurement and supply consulting serving business procurement needs. | info@tahevconsult.com; +234 803 599 0721; https://www.tahevconsult.com/ |
+| 4 | BidQ Limited | Nigerian consultancy whose services explicitly include bid and tender management, prequalification and submission coordination. | bidqltd@bidqltd.com; +234 701 493 4538 / +234 806 897 0938; https://www.bidqltd.com/contact.html |
+| 5 | Stiemfield Global Convergence | Abuja-based bid strategy and management consultancy for grants, tenders and investor proposals. | asarpaul8@gmail.com; +234 808 102 1785; https://stiemfield.com/ |
 
 The contacts above are published on the organisations' own websites. Treat them as routes for a research request, not permission to send bulk messages. Ask for a 15–20 minute conversation with the person who prepares or reviews client submissions.
 
