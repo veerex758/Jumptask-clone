@@ -63,6 +63,20 @@ Do not test a restore against the shared live ProofPort/Commerce project.
 
 A backup is not proven until restoration succeeds. The CI synthetic restore check is a format/integrity smoke test only; it does not prove a full Supabase project restore.
 
+## Paystack sandbox acceptance procedure
+
+Do not switch real billing on for this test. The function code requires the checkout feature gate and checks that PAYSTACK_MODE=test is paired with a test secret key. Keep the gate disabled until the sandbox checklist is completed.
+
+1. Confirm the Paystack dashboard is in Test Mode and the server-side key is a test key (sk_test_). Never expose the key in browser code, a commit, logs or chat.
+2. Use Paystack's official test payment details to simulate at least one successful payment and one declined payment. Paystack states that test-mode transactions do not move real money: https://paystack.com/docs/v2/developer-tools/integration/test-payments/
+3. Verify the final transaction using the server-side Verify Transaction endpoint. Inspect data.status, not merely the top-level API response status. Only data.status=success may activate a plan. Other outcomes include abandoned, failed, ongoing and pending: https://paystack.com/docs/payments/verify-payments/
+4. Confirm the successful test has the exact stored reference, amount in minor units, NGN currency and customer email. Confirm exactly one payment attempt and one subscription activation after duplicate webhook delivery.
+5. Confirm the declined attempt does not activate a subscription. For an abandoned or pending transaction, verify its reference with the Verify Transaction endpoint; do not assume the absence of a webhook means success or failure. Paystack documents webhooks as the preferred automated path, but the Verify endpoint is used for callback/manual reconciliation.
+6. Confirm the webhook uses the raw request body, current Paystack-Signature timestamp and v1 HMAC-SHA512 signature, with the five-minute replay window. Invalid, expired or modified signatures must be rejected. Paystack's current signature specification: https://paystack.com/docs/payments/webhooks/
+7. Confirm retries and duplicate webhook delivery cannot apply a payment or extend a subscription twice.
+
+The repository's synthetic SQL regressions and Deno tests cover the finalizer, amount/currency/customer matching, duplicate handling, retry/dead-letter states and signature verification. They do not replace a real Paystack Test Mode success/decline cycle through the deployed application.
+
 ## Scheduled jobs and recovery checks
 
 Current live observations (20 December 2026):
