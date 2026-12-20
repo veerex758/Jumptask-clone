@@ -102,6 +102,7 @@ jobs:
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/proofport-scan-document/index.ts
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/proofport-delete-account/index.ts
           deno check --config=supabase/functions/deno.json --no-lock supabase/functions/proofport-retention-worker/index.ts
+          deno test --config=supabase/functions/deno.json --no-lock supabase/functions/paystack-webhook/paystack-signature.test.ts
       - name: Install Playwright browser
         run: |
           python -m pip install -r requirements-dev.txt
