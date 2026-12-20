@@ -135,6 +135,12 @@ declare
   first_period_end timestamptz;
   duplicate_period_start timestamptz;
   duplicate_period_end timestamptz;
+  active_plan_key text;
+  active_status text;
+  after_mismatch_period_start timestamptz;
+  after_mismatch_period_end timestamptz;
+  after_mismatch_plan_key text;
+  after_mismatch_status text;
 begin
   first_result := public.proofport_finalize_paystack_payment(
     'PP-QA-FINALIZER-56565656','999001',repeat('a',64),'charge.success',
@@ -158,8 +164,8 @@ begin
     raise exception 'Second finalization was not safely identified as duplicate: %', duplicate_result;
   end if;
 
-  select current_period_start,current_period_end
-  into duplicate_period_start,duplicate_period_end
+  select current_period_start,current_period_end,plan_key,status
+  into duplicate_period_start,duplicate_period_end,active_plan_key,active_status
   from public.proofport_subscriptions
   where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid;
 
@@ -231,12 +237,16 @@ begin
     raise exception 'Payment mismatch receipts were not all marked failed';
   end if;
 
-  if exists (
-    select 1 from public.proofport_subscriptions
-    where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid
-      and (plan_key <> 'free' or status <> 'free')
-  ) then
-    raise exception 'A mismatched payment activated the subscription';
+  select current_period_start,current_period_end,plan_key,status
+  into after_mismatch_period_start,after_mismatch_period_end,after_mismatch_plan_key,after_mismatch_status
+  from public.proofport_subscriptions
+  where workspace_id=current_setting('proofport.payment_test.workspace_id')::uuid;
+
+  if after_mismatch_period_start is distinct from first_period_start
+     or after_mismatch_period_end is distinct from first_period_end
+     or after_mismatch_plan_key is distinct from active_plan_key
+     or after_mismatch_status is distinct from active_status then
+    raise exception 'A mismatched payment changed the existing subscription';
   end if;
 end
 $test$;
