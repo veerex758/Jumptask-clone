@@ -1,4 +1,5 @@
 import { verifyPaystackWebhookSignature } from "./paystack-signature.ts";
+import { isTerminalWebhookStatus, normalizeVerifiedTransaction, retryDelaySeconds } from "../paystack-webhook-recovery/retry.js";
 
 function assertEquals(actual: unknown, expected: unknown): void {
   if (actual !== expected) {
@@ -107,4 +108,59 @@ Deno.test("rejects a legacy signature when it is not a 128-character SHA-512 hex
     secretKey: "legacy-test-secret",
   });
   assertEquals(valid, false);
+});
+
+
+Deno.test("webhook retry delay increases with bounded exponential backoff", () => {
+  assertEquals(retryDelaySeconds(1), 30);
+  assertEquals(retryDelaySeconds(2), 60);
+  assertEquals(retryDelaySeconds(3), 120);
+  assertEquals(retryDelaySeconds(8), 3600);
+  assertEquals(retryDelaySeconds(0), 30);
+  assertEquals(retryDelaySeconds("invalid"), 30);
+});
+
+Deno.test("only processed, ignored and failed webhook statuses are terminal", () => {
+  assertEquals(isTerminalWebhookStatus("processed"), true);
+  assertEquals(isTerminalWebhookStatus("ignored"), true);
+  assertEquals(isTerminalWebhookStatus("failed"), true);
+  assertEquals(isTerminalWebhookStatus("pending"), false);
+  assertEquals(isTerminalWebhookStatus("processing"), false);
+  assertEquals(isTerminalWebhookStatus("retry"), false);
+});
+
+Deno.test("normalizes a verified successful NGN transaction with matching reference", () => {
+  const result = normalizeVerifiedTransaction("pp_test_001", {
+    status: "success",
+    reference: "pp_test_001",
+    id: 123456,
+    amount: 1490000,
+    currency: "NGN",
+    customer: { email: "buyer@example.test", customer_code: "CUS_test_001" },
+  });
+  assertEquals(result?.transactionId, "123456");
+  assertEquals(result?.amountMinor, 1490000);
+  assertEquals(result?.currency, "NGN");
+  assertEquals(result?.customerEmail, "buyer@example.test");
+  assertEquals(result?.customerCode, "CUS_test_001");
+});
+
+Deno.test("rejects verified transaction reference, status and amount mismatches", () => {
+  const base = {
+    status: "success",
+    reference: "pp_test_001",
+    id: 123456,
+    amount: 1490000,
+    currency: "NGN",
+    customer: { email: "buyer@example.test", customer_code: "CUS_test_001" },
+  };
+  assertEquals(normalizeVerifiedTransaction("different_reference", base), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", { ...base, status: "failed" }), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", { ...base, amount: 0 }), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", { ...base, amount: 1.5 }), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", { ...base, currency: "N" }), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", {
+    ...base, customer: { email: "not-an-email", customer_code: null },
+  }), null);
+  assertEquals(normalizeVerifiedTransaction("pp_test_001", { ...base, id: -1 }), null);
 });
