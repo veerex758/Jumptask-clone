@@ -1,0 +1,101 @@
+# ProofPort zero-budget operations runbook
+
+This runbook is for development and controlled testing while ProofPort has no paid hosting budget.
+
+## Non-negotiable safety rules
+
+- Keep DigitalOcean and every other paid VPS on hold. Do not create or resize infrastructure without explicit approval.
+- Keep payment checkout in sandbox/test mode. Never enable live payment acceptance as part of a test.
+- Do not invite real businesses to upload sensitive documents while direct uploads to the clean bucket remain possible.
+- Do not apply the quarantine/security migration to the shared Supabase project until the scanner URL and token are configured, the scanner is reachable over HTTPS, and the migration has passed isolated CI.
+- Preview and Production share the same Supabase project. Treat every live schema change as a production change.
+
+## Malware scanner: free verification path
+
+GitHub Actions runs the pinned ClamAV image in an isolated CI runner. The workflow:
+1. Starts ClamAV and waits for its daemon health check.
+2. Starts the ProofPort scanner adapter using a CI-only token.
+3. Sends a harmless clean-file fixture and requires status=clean.
+4. Sends the synthetic EICAR test string from memory and requires status=infected.
+5. Stops the scanner process and removes the container.
+
+This verifies the adapter against a real ClamAV engine, but it does not verify the live Supabase quarantine-to-clean upload flow. That remains blocked until a private HTTPS scanner endpoint is available.
+
+## Manual database backup
+
+Supabase Free does not provide automatic daily database backups. Use a local workstation with the Supabase CLI and a securely stored database connection string.
+
+1. Install/update the Supabase CLI and check the current db dump help before using commands.
+2. Obtain the database connection string from the Supabase dashboard's Connect panel. Do not paste it into chat, source code, shell history, or a GitHub file.
+3. Set it only in the current shell as SUPABASE_DB_URL.
+4. Create separate roles, schema, and data dumps using the CLI's current --remote syntax:
+
+    umask 077
+    mkdir -p "$HOME/proofport-backups"
+    chmod 700 "$HOME/proofport-backups"
+    backup_dir="$HOME/proofport-backups/$(date -u +%Y%m%dT%H%M%SZ)"
+    mkdir -m 700 "$backup_dir"
+
+    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/roles.sql" --role-only
+    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/schema.sql"
+    supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/data.sql" --data-only --use-copy
+
+5. Record the CLI version, UTC backup time, file sizes, and SHA-256 hashes in a separate manifest. Never put credentials or secret values in the manifest.
+6. Copy the backup directory to a second encrypted device or encrypted storage location that is not the same machine. Do not commit database dumps to GitHub or attach them to an issue/PR.
+7. Keep backups access-restricted. Retention and deletion of old backups must follow a written schedule.
+
+Important limits:
+- The CLI database dump excludes Supabase-managed schemas including auth and storage, and the default schema dump does not contain data or custom roles. That is why roles, schema, and data are exported separately.
+- Database dumps do not include file bytes stored through Supabase Storage. Those objects require a separate authenticated export/copy and integrity check.
+- This procedure alone is not a complete disaster-recovery backup until Auth recovery, Storage object export, project settings/secrets recreation, and a successful restore drill have been documented and tested.
+
+## Restore drill (isolated environment only)
+
+Do not test a restore against the shared live ProofPort/Commerce project.
+
+1. Start an isolated local Supabase stack or a separately approved disposable test target.
+2. Restore roles, schema, and data in the supported order for the installed CLI/Postgres version. Review the generated SQL first; never restore unknown role grants blindly.
+3. Recreate required Auth test identities separately; the logical database dump does not contain the Auth schema.
+4. Restore a separate test copy of Storage objects and verify object count, paths, and SHA-256 checksums. Do not use live customer documents.
+5. Recreate function configuration and secrets from the approved secret manager without printing values.
+6. Run database regression tests and application smoke tests against the isolated target.
+7. Record duration, missing items, and whether the application can read a known synthetic document.
+
+A backup is not proven until restoration succeeds.
+
+## Scheduled jobs and recovery checks
+
+Current live observations (20 December 2026):
+- Paystack webhook recovery cron is scheduled every five minutes. Recent HTTP responses were 200 with zero receipts claimed or processed.
+- The expiry notification worker is scheduled daily.
+- The email delivery job is scheduled every five minutes but remains gated; do not enable it without a verified sender domain and explicit launch approval.
+- There is one pending Team payment attempt. Reconcile it directly in the Paystack dashboard before changing its status. Do not infer success from a cron run.
+
+For every scheduled worker, record:
+- last successful execution time;
+- response/status and rows/events processed;
+- failures and retries;
+- queue age / oldest pending item;
+- the named person responsible for investigating failures.
+
+A cron scheduler reporting success proves only that the scheduled SQL/HTTP call ran. Inspect the returned HTTP response and worker result before treating the business job as successful.
+
+## Free monitoring and incident response
+
+Until a paid observability service is approved:
+- Use Supabase function logs, database logs, cron run history, and GitHub Actions results.
+- Check the recovery worker and expiry worker at least daily during testing.
+- Check storage usage, database size, function errors, and auth failures weekly.
+- Record incidents in a private issue or operations log with UTC time, impact, affected workspace IDs (never customer document contents), mitigation, and follow-up.
+- Rotate compromised secrets immediately and review access logs. Never paste secrets into incident notes.
+
+## Current release gates
+
+Do not mark ProofPort production-ready until all are true:
+- A private scanner host is reachable over HTTPS, and both clean/EICAR tests pass against the deployed service.
+- The quarantine migration is reviewed, passes isolated migration/security regressions, and is applied only during an explicitly approved change window.
+- The live upload route uses quarantine and cannot directly write to the clean bucket.
+- A genuine two-account workspace-isolation test and document access test pass.
+- Paystack sandbox success, decline, abandoned/failed, signature rejection, duplicate webhook, and recovery/reconciliation cases pass. The pending payment is reconciled.
+- A full database + Storage + Auth/config backup is restored successfully in isolation.
+- Monitoring, incident contacts, and business validation are documented.
