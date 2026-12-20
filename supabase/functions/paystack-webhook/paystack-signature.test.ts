@@ -1,5 +1,10 @@
-import { assertEquals } from "jsr:@std/assert@1";
 import { verifyPaystackWebhookSignature } from "./paystack-signature.ts";
+
+function assertEquals(actual: unknown, expected: unknown): void {
+  if (actual !== expected) {
+    throw new Error(`Expected ${String(expected)}, received ${String(actual)}`);
+  }
+}
 
 async function hmacSha512Hex(secret: string, message: string): Promise<string> {
   const key = await crypto.subtle.importKey(
