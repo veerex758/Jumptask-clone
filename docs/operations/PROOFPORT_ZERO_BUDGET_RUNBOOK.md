@@ -69,7 +69,7 @@ Current live observations (20 December 2026):
 - Paystack webhook recovery cron is scheduled every five minutes. Recent HTTP responses were 200 with zero receipts claimed or processed.
 - The expiry notification worker is scheduled daily.
 - The email delivery job is scheduled every five minutes but remains gated; do not enable it without a verified sender domain and explicit launch approval.
-- There is one pending Team payment attempt. Reconcile it directly in the Paystack dashboard before changing its status. Do not infer success from a cron run.
+- There is one pending Team payment attempt for NGN 14,900, created on 18 December 2026. The live database shows no matching Paystack webhook receipt for that attempt. Verify its exact reference and transaction status in the Paystack dashboard before changing its status. Do not infer success from a cron run or mark the attempt succeeded manually.
 
 For every scheduled worker, record:
 - last successful execution time;
