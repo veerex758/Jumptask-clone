@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Dependency security audit
         run: npm audit --audit-level=high
       - name: Install private scanner/document-analysis dependencies
